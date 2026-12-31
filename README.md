@@ -82,7 +82,7 @@ start-dwl
 You'll see just your wallpaper. That's normal: dwl has no bar. If the screen is
 black, there's no image at `~/wallpaper.jpg`.
 
-- **Super+Q** opens a terminal
+- **Super+Q** opens a terminal (Super+Shift+Enter does too)
 - **Super+R** opens the app launcher
 - **Super+C** closes a window
 - **Super+M** quits dwl straight away

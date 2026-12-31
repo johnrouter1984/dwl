@@ -226,6 +226,7 @@ static const Key keys[] = {
 
 	/* --- Hyprland defaults --- */
 	{ MODKEY,                    XKB_KEY_q,           spawn,            {.v = termcmd} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      spawn,            {.v = termcmd} }, /* fallback for Super+Q */
 	{ MODKEY,                    XKB_KEY_c,           killclient,       {0} },
 	{ MODKEY,                    XKB_KEY_m,           quit,             {0} },
 	{ MODKEY,                    XKB_KEY_e,           spawn,            {.v = filecmd} },
