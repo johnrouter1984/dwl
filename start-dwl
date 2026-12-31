@@ -1,0 +1,15 @@
+#!/bin/sh
+# Start dwl with a clock in the bar, a wallpaper and sound.
+
+# The bar shows the last line written here. The clock stops when dwl exits.
+status="${XDG_RUNTIME_DIR:-/tmp}/dwl-status"
+[ -p "$status" ] || mkfifo "$status"
+while kill -0 $$ 2>/dev/null && date '+%-I:%M %p'; do
+	sleep 5
+done > "$status" &
+
+exec dbus-run-session -- dwl -s '
+	swaybg -m fill -i "$HOME/wallpaper.jpg" &
+	pipewire & wireplumber & pipewire-pulse &
+	wait
+' < "$status"

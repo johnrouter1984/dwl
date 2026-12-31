@@ -58,18 +58,12 @@ make
 doas make install
 ```
 
-## 4. Create the start command
+## 4. Choose a wallpaper
 
-This starts dwl along with your wallpaper and sound. Copy a JPG or PNG to
-`~/wallpaper.jpg` first (that name works for a PNG too):
+Copy a JPG or PNG to `~/wallpaper.jpg` (that name works for a PNG too):
 
 ```sh
-cat > start-dwl.tmp <<'END'
-#!/bin/sh
-exec dbus-run-session -- dwl -s 'exec <&-; swaybg -m fill -i "$HOME/wallpaper.jpg" & pipewire & wireplumber & pipewire-pulse & wait'
-END
-doas install -m 755 start-dwl.tmp /usr/local/bin/start-dwl
-rm start-dwl.tmp
+cp /path/to/picture.jpg ~/wallpaper.jpg
 ```
 
 ## 5. Start it
@@ -79,6 +73,8 @@ From the text console, as your user:
 ```sh
 start-dwl
 ```
+
+This starts dwl with the wallpaper, the clock and sound.
 
 You'll see your wallpaper with a bar along the top. If the background is black,
 there's no image at `~/wallpaper.jpg`.
@@ -123,12 +119,16 @@ start, press Ctrl+Alt+F2 for a normal login.
 
 ## Changing or updating it
 
-After editing `config.h`, or after `git pull`, run this in the `dwl` folder,
+After editing `config.h` or `start-dwl` (the clock and wallpaper), or after `git pull`, run this in the `dwl` folder,
 then quit and start dwl again:
 
 ```sh
 make && doas make install
 ```
+
+## If the clock is wrong
+
+Set your time zone with `doas setup-timezone`, then restart dwl.
 
 ## If it doesn't start
 
