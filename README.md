@@ -28,7 +28,8 @@ Install the programs:
 apk add util-linux-login mesa-dri-gallium font-dejavu foot wmenu swaybg \
     pipewire wireplumber pipewire-pulse brightnessctl playerctl \
     build-base git github-cli doas \
-    wlroots0.20-dev wayland-dev wayland-protocols libinput-dev libxkbcommon-dev
+    wlroots0.20-dev wayland-dev wayland-protocols libinput-dev libxkbcommon-dev \
+    fcft-dev pixman-dev libdrm-dev
 ```
 
 Give your user access to `doas` and to audio and video. Replace `YOURNAME`:
@@ -79,12 +80,13 @@ From the text console, as your user:
 start-dwl
 ```
 
-You'll see just your wallpaper. That's normal: dwl has no bar. If the screen is
-black, there's no image at `~/wallpaper.jpg`.
+You'll see your wallpaper with a bar along the top. If the background is black,
+there's no image at `~/wallpaper.jpg`.
 
 - **Super+Q** opens a terminal (Super+Shift+Enter does too)
 - **Super+R** opens the app launcher
 - **Super+C** closes a window
+- **Super+B** hides or shows the bar
 - **Super+M** quits dwl straight away
 
 All the keybindings are in `config.h`. **Super+E** opens Dolphin, which isn't
