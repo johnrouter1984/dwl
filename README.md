@@ -25,7 +25,7 @@ setup-wayland-base
 Install the programs:
 
 ```sh
-apk add util-linux-login mesa-dri-gallium font-dejavu foot wmenu \
+apk add util-linux-login mesa-dri-gallium font-dejavu foot wmenu swaybg \
     pipewire wireplumber pipewire-pulse brightnessctl playerctl \
     build-base git github-cli doas \
     wlroots0.20-dev wayland-dev wayland-protocols libinput-dev libxkbcommon-dev
@@ -59,12 +59,13 @@ doas make install
 
 ## 4. Create the start command
 
-This starts dwl along with sound:
+This starts dwl along with your wallpaper and sound. Copy a JPG or PNG to
+`~/wallpaper.jpg` first (that name works for a PNG too):
 
 ```sh
 cat > start-dwl.tmp <<'END'
 #!/bin/sh
-exec dbus-run-session -- dwl -s 'exec <&-; pipewire & wireplumber & pipewire-pulse & wait'
+exec dbus-run-session -- dwl -s 'exec <&-; swaybg -m fill -i "$HOME/wallpaper.jpg" & pipewire & wireplumber & pipewire-pulse & wait'
 END
 doas install -m 755 start-dwl.tmp /usr/local/bin/start-dwl
 rm start-dwl.tmp
@@ -78,7 +79,8 @@ From the text console, as your user:
 start-dwl
 ```
 
-You'll see an empty grey screen. That's normal: dwl has no bar or wallpaper.
+You'll see just your wallpaper. That's normal: dwl has no bar. If the screen is
+black, there's no image at `~/wallpaper.jpg`.
 
 - **Super+Q** opens a terminal
 - **Super+R** opens the app launcher
