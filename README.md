@@ -1,216 +1,107 @@
-# dwl - dwm for Wayland
+# Installing dwl on a fresh Alpine Linux
 
-Join us on our [Discord server]  
-Or Matrix: [#dwl-official:matrix.org]  
-Or on our IRC channel: [#dwl on Libera Chat]
+dwl 0.9 with Hyprland-style keybindings. Needs Alpine **3.24 or newer**, for
+wlroots 0.20.
 
-dwl is a compact, hackable compositor for [Wayland] based on [wlroots]. It is
-intended to fill the same space in the Wayland world that [dwm] does in X11,
-primarily in terms of functionality, and secondarily in terms of
-philosophy. Like [dwm], dwl is:
+## 1. Install Alpine
 
-- Easy to understand, hack on, and extend with patches
-- One C source file configurable via `config.h`
-- Tied to as few external dependencies as possible
+Boot the Alpine ISO, log in as `root` and run `setup-alpine`. When it asks:
 
-## Getting Started:
+- **Setup a user?** Enter a username. Don't skip this.
+- **Which disk(s)?** Pick your disk, then choose `sys`.
 
-### Latest semi-stable [release]
-This is probably where you want to start. This builds against the [wlroots]
-versions currently shipping in major distributions. If your
-distribution's `wlroots` version is older, use an earlier dwl [release].
-The `wlroots` version against which a given `dwl` release builds is specified
-with each release on the [release] page
+Reboot, remove the USB stick, and check that you're online with
+`ping -c 3 alpinelinux.org`.
 
-### Development branch [main]
-Active development progresses on the `main` branch. The `main` branch is built
-against the latest release of [wlroots]. PRs should target this branch unless they
-depend on functionality that is not in the current release of `wlroots`.
+## 2. Set up the system (as root)
 
-### Preview branch [wlroots-next]
-The `wlroots-next` branch is built against the git version of [wlroots], which
-is unstable and changes frequently. PRs requiring functionality from the git
-version of `wlroots` should target this branch.
+Log in as `root`. This turns on the community repository, udev, dbus and
+elogind, which dwl needs to use your screen and keyboard:
 
-### Building dwl
-dwl has the following dependencies:
-- libinput
-- wayland
-- wlroots (compiled with the libinput backend)
-- xkbcommon
-- wayland-protocols (compile-time only)
-- pkg-config (compile-time only)
+```sh
+setup-wayland-base
+```
 
-dwl has the following additional dependencies if XWayland support is enabled:
-- libxcb
-- libxcb-wm
-- wlroots (compiled with X11 support)
-- Xwayland (runtime only)
+Install the programs:
 
-Install these (and their `-devel` versions if your distro has separate
-development packages) and run `make`. If you wish to build against a released
-version of wlroots (*you probably do*), use a [release] or a [0.x branch]. If
-you want to use the unstable development `main` branch, you need to use the git
-version of [wlroots].
+```sh
+apk add util-linux-login mesa-dri-gallium font-dejavu foot wmenu \
+    pipewire wireplumber pipewire-pulse brightnessctl playerctl \
+    build-base git github-cli doas \
+    wlroots0.20-dev wayland-dev wayland-protocols libinput-dev libxkbcommon-dev
+```
 
-To enable XWayland, you should uncomment its flags in `config.mk`.
+Give your user access to `doas` and to audio and video. Replace `YOURNAME`:
 
-## Configuration
+```sh
+for g in wheel audio video input; do addgroup YOURNAME $g; done
+echo "permit persist :wheel" > /etc/doas.d/20-wheel.conf
+reboot
+```
 
-All configuration is done by editing `config.h` and recompiling, in the same
-manner as [dwm]. There is no way to separately restart the window manager in
-Wayland without restarting the entire display server, so any changes will take
-effect the next time dwl is executed.
+## 3. Build dwl (as your user)
 
-As in the [dwm] community, we encourage users to share patches they have
-created. Check out the [dwl-patches] repository!
+Log in as **your user**, not root. The repo is private, so sign in to GitHub:
 
-## Running dwl
+```sh
+gh auth login -h github.com -p https -w
+```
 
-dwl can be run on any of the backends supported by wlroots. This means you can
-run it as a separate window inside either an X11 or Wayland session, as well as
-directly from a VT console. Depending on your distro's setup, you may need to
-add your user to the `video` and `input` groups before you can run dwl on a
-VT. If you are using `elogind` or `systemd-logind` you need to install polkit;
-otherwise you need to add yourself in the `seat` group and enable/start the
-seatd daemon.
+It shows a code. Open <https://github.com/login/device> on your phone or
+another computer and enter it there. Then:
 
-When dwl is run with no arguments, it will launch the server and begin handling
-any shortcuts configured in `config.h`. There is no status bar or other
-decoration initially; these are instead clients that can be run within the
-Wayland session. Do note that the default background color is grey. This can be
-modified in `config.h`.
+```sh
+gh repo clone johnrouter1984/dwl
+cd dwl
+make
+doas make install
+```
 
-If you would like to run a script or command automatically at startup, you can
-specify the command using the `-s` option. This command will be executed as a
-shell command using `/bin/sh -c`.  It serves a similar function to `.xinitrc`,
-but differs in that the display server will not shut down when this process
-terminates. Instead, dwl will send this process a SIGTERM at shutdown and wait
-for it to terminate (if it hasn't already). This makes it ideal for execing into
-a user service manager like [s6], [anopa], [runit], [dinit], or [`systemd
---user`].
+## 4. Create the start command
 
-Note: The `-s` command is run as a *child process* of dwl, which means that it
-does not have the ability to affect the environment of dwl or of any processes
-that it spawns. If you need to set environment variables that affect the entire
-dwl session, these must be set prior to running dwl. For example, Wayland
-requires a valid `XDG_RUNTIME_DIR`, which is usually set up by a session manager
-such as `elogind` or `systemd-logind`.  If your system doesn't do this
-automatically, you will need to configure it prior to launching `dwl`, e.g.:
+This starts dwl along with sound:
 
-    export XDG_RUNTIME_DIR=/tmp/xdg-runtime-$(id -u)
-    mkdir -p $XDG_RUNTIME_DIR
-    dwl
+```sh
+cat > start-dwl.tmp <<'END'
+#!/bin/sh
+exec dbus-run-session -- dwl -s 'exec <&-; pipewire & wireplumber & pipewire-pulse & wait'
+END
+doas install -m 755 start-dwl.tmp /usr/local/bin/start-dwl
+rm start-dwl.tmp
+```
 
-### Status information
+## 5. Start it
 
-Information about selected layouts, current window title, app-id, and
-selected/occupied/urgent tags is written to the stdin of the `-s` command (see
-the `STATUS INFORMATION` section in `_dwl_(1)`).  This information can be used to
-populate an external status bar with a script that parses the
-information. Failing to read this information will cause dwl to block, so if you
-do want to run a startup command that does not consume the status information,
-you can close standard input with the `<&-` shell redirection, for example:
+From the text console, as your user:
 
-    dwl -s 'foot --server <&-'
+```sh
+start-dwl
+```
 
-If your startup command is a shell script, you can achieve the same inside the
-script with the line
+You'll see an empty grey screen. That's normal: dwl has no bar or wallpaper.
 
-    exec <&-
+- **Super+Q** opens a terminal
+- **Super+R** opens the app launcher
+- **Super+C** closes a window
+- **Super+M** quits dwl straight away
 
-To get a list of status bars that work with dwl consult our [wiki].
+All the keybindings are in `config.h`. **Super+E** opens Dolphin, which isn't
+installed by default: `doas apk add dolphin`.
 
-### (Known) Java nonreparenting WM issue
-Certain IDEs don't display correctly unless an environmental variable for Java AWT
-indicates that the WM is nonreparenting.
+## Changing or updating it
 
-For some Java AWT-based IDEs, such as Xilinx Vivado and Microchip MPLAB X, the
-following environment variable needs to be set before running the IDE or dwl:
+After editing `config.h`, or after `git pull`, run this in the `dwl` folder,
+then quit and start dwl again:
 
-    export _JAVA_AWT_WM_NONREPARENTING=1
+```sh
+make && doas make install
+```
 
-## Replacements for X applications
+## If it doesn't start
 
-You can find a [list of useful resources on our wiki].
-
-## Background
-
-dwl is not meant to provide every feature under the sun. Instead, like [dwm], it
-sticks to features which are necessary, simple, and straightforward to implement
-given the base on which it is built. Implemented default features are:
-
-- Any features provided by [dwm]/Xlib: simple window borders, tags, keybindings,
-  client rules, mouse move/resize. Providing a built-in status bar is an
-  exception to this goal, to avoid dependencies on font rendering and/or drawing
-  libraries when an external bar could work well.
-- Configurable multi-monitor layout support, including position and rotation
-- Configurable HiDPI/multi-DPI support
-- Idle-inhibit protocol which lets applications such as mpv disable idle
-  monitoring
-- Provide information to external status bars via stdout/stdin
-- Urgency hints via xdg-activate protocol
-- Support screen lockers via ext-session-lock-v1 protocol
-- Various Wayland protocols
-- XWayland support as provided by wlroots (can be enabled in `config.mk`)
-- Layer shell popups (used by Waybar)
-- Damage tracking provided by scenegraph API
-
-Given the Wayland architecture, dwl has to implement features from [dwm] **and**
-the xorg-server. Because of this, it is impossible to maintain the original
-project goal of 2000 SLOC and have a reasonably complete compositor with
-features comparable to [dwm]. However, this does not mean that the code will grow
-indiscriminately. We will try to keep the code as small as possible.
-
-Features under consideration (possibly as patches) are:
-
-- Protocols made trivial by wlroots
-
-Feature *non-goals* for the main codebase include:
-
-- Client-side decoration (any more than is necessary to tell the clients not to)
-- Client-initiated window management, such as move, resize, and close, which can
-  be done through the compositor
-- Animations and visual effects
-
-## Acknowledgements
-
-dwl began by extending the TinyWL example provided (CC0) by the sway/wlroots
-developers. This was made possible in many cases by looking at how sway
-accomplished something, then trying to do the same in as suckless a way as
-possible.
-
-Many thanks to suckless.org and the [dwm] developers and community for the
-inspiration, and to the various contributors to the project, including:
-
-- **Devin J. Pohly for creating and nurturing the fledgling project**
-- Alexander Courtis for the XWayland implementation
-- Guido Cella for the layer-shell protocol implementation, patch maintenance,
-  and for helping to keep the project running
-- Stivvo for output management and fullscreen support, and patch maintenance
-
-Also, thanks to our current lead developers:
-
-- @thanatos
-- @guidocella
-
-[wlroots]: https://gitlab.freedesktop.org/wlroots
-[dwm]: https://dwm.suckless.org/
-[`systemd --user`]: https://wiki.archlinux.org/title/Systemd/User
-[#dwl on Libera Chat]: https://web.libera.chat/?channels=#dwl
-[0.7-rc1]: https://codeberg.org/dwl/dwl/releases/tag/v0.7-rc1
-[0.x branch]: https://codeberg.org/dwl/dwl/branches
-[anopa]: https://jjacky.com/anopa/
-[dinit]: https://davmac.org/projects/dinit/
-[dwl-patches]: https://codeberg.org/dwl/dwl-patches
-[list of useful resources on our wiki]: https://codeberg.org/dwl/dwl/wiki/Home#migrating-from-x
-[main]: https://codeberg.org/dwl/dwl/src/branch/main
-[wlroots-next]: https://codeberg.org/dwl/dwl/src/branch/wlroots-next
-[release]: https://codeberg.org/dwl/dwl/releases
-[runit]: http://smarden.org/runit/faq.html#userservices
-[s6]: https://skarnet.org/software/s6/
-[wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots/
-[wiki]: https://codeberg.org/dwl/dwl/wiki/Home#compatible-status-bars
-[Discord server]: https://discord.gg/jJxZnrGPWN
-[Wayland]: https://wayland.freedesktop.org/
-[#dwl-official:matrix.org]: https://matrix.to/#/#dwl-official:matrix.org
+- **`XDG_RUNTIME_DIR must be set`**: check that `util-linux-login` is installed,
+  then reboot and log in again.
+- **`wlroots-0.20` not found when building**: your Alpine is older than 3.24.
+  Check with `cat /etc/alpine-release`.
+- **No usable graphics (some virtual machines)**: try
+  `WLR_RENDERER=pixman start-dwl`.
