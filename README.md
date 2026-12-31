@@ -90,6 +90,35 @@ black, there's no image at `~/wallpaper.jpg`.
 All the keybindings are in `config.h`. **Super+E** opens Dolphin, which isn't
 installed by default: `doas apk add dolphin`.
 
+## Start dwl automatically
+
+Do this once `start-dwl` works by hand. Run it once, as your user. dwl then
+starts whenever you log in on the first console:
+
+```sh
+cat >> ~/.profile <<'END'
+# start dwl when logging in on the first console
+if [ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
+	start-dwl
+fi
+END
+```
+
+Optional: skip the login too, so the computer boots straight into dwl. Anyone
+who turns it on gets into your account without a password:
+
+```sh
+printf '#!/bin/sh\nexec login -f %s\n' "$(whoami)" > autologin.tmp
+doas install -m 755 autologin.tmp /usr/local/bin/autologin
+rm autologin.tmp
+doas cp /etc/inittab /etc/inittab.backup
+doas sed -i 's|^tty1::.*|tty1::respawn:/sbin/getty -n -l /usr/local/bin/autologin 38400 tty1|' /etc/inittab
+```
+
+Reboot to try it. To undo the automatic login, run
+`doas cp /etc/inittab.backup /etc/inittab` and reboot. If dwl ever fails to
+start, press Ctrl+Alt+F2 for a normal login.
+
 ## Changing or updating it
 
 After editing `config.h`, or after `git pull`, run this in the `dwl` folder,
