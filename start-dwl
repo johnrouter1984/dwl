@@ -32,7 +32,7 @@ done > "$status" &
 if [ -d /run/systemd/system ]; then
 	# systemd (Arch, Fedora) already runs a session bus and starts sound itself
 	exec dwl -s '
-		systemctl --user import-environment WAYLAND_DISPLAY
+		systemctl --user import-environment WAYLAND_DISPLAY DISPLAY
 		[ -f "$monitors" ] && sh "$monitors"
 		swaybg -m fill -i "$wallpaper" &
 		wait

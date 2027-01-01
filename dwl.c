@@ -136,6 +136,7 @@ typedef struct {
 	struct wlr_box geom; /* layout-relative, includes border */
 	struct wlr_box prev; /* layout-relative, includes border */
 	struct wlr_box bounds; /* only width and height are used */
+	float cfact; /* share of the height of its column when tiled */
 	union {
 		struct wlr_xdg_surface *xdg;
 		struct wlr_xwayland_surface *xwayland;
@@ -393,6 +394,9 @@ static int statusin(int fd, unsigned int mask, void *data);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
 static void tile(Monitor *m);
+static Client *tilebeside(Client *c, int below);
+static void tileresize(void);
+static void tileresizestart(void);
 static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
@@ -463,8 +467,9 @@ static struct wlr_seat *seat;
 static KeyboardGroup *kb_group;
 static unsigned int cursor_mode;
 static Client *grabc;
-static int grabcx, grabcy; /* client-relative */
+static int grabcx, grabcy; /* client-relative, or edge-relative in tileresize() */
 static int grabtiled; /* grabc was tiled before being moved */
+static int grabcol, grabbottom; /* what tileresize() moves: column edge, bottom or top */
 
 static struct wlr_output_layout *output_layout;
 static struct wlr_box sgeom;
@@ -893,9 +898,11 @@ buttonpress(struct wl_listener *listener, void *data)
 			/* Update the cursor */
 			wlr_seat_pointer_clear_focus(seat);
 			motionnotify(0, NULL, 0, 0, 0, 0);
-			/* Drop the window off on its new monitor */
 			selmon = xytomon(cursor->x, cursor->y);
-			setmon(grabc, selmon, 0);
+			/* Drop the window off on its new monitor, unless it was
+			 * resized in place */
+			if (grabc->isfloating)
+				setmon(grabc, selmon, 0);
 			/* Windows that were tiled go back to being tiled */
 			if (grabtiled)
 				droptile(grabc);
@@ -1773,7 +1780,9 @@ droptile(Client *c)
 	Client *t;
 	struct wl_list *pos;
 	struct wlr_box a;
-	int n = 1, i = 0, nmaster, mw, y, slot, gap = gapsin;
+	int n = 1, i = 0, j, lo, hi, nmaster, mw, slot, gap = gapsin;
+	double y, h, dist, best = -1, facts;
+	float *cfacts;
 
 	if (m && VISIBLEON(c, m) && m->lt[m->sellt]->arrange == tile && m->w.height > 0) {
 		a = gaparea(m);
@@ -1781,18 +1790,40 @@ droptile(Client *c)
 			if (t != c && VISIBLEON(t, m) && !t->isfloating && !t->isfullscreen)
 				n++;
 
-		/* This has to match the geometry used in tile(). Gaps are split
-		 * down the middle between the windows beside them. */
+		/* This has to match the geometry used in tile() */
 		nmaster = MIN(n, m->nmaster);
 		if (n > m->nmaster)
 			mw = m->nmaster ? (int)roundf((a.width - gap) * m->mfact) : 0;
 		else
 			mw = m->w.width;
-		y = MIN(MAX((int)cursor->y - a.y, 0), a.height - 1) + gap / 2;
-		if (mw && cursor->x < a.x + mw + gap / 2)
-			slot = y * nmaster / (a.height + gap);
-		else
-			slot = nmaster + y * (n - nmaster) / (a.height + gap);
+		lo = mw && cursor->x < a.x + mw + gap / 2 ? 0 : nmaster;
+		hi = lo ? n : nmaster;
+		if (!mw)
+			hi = n;
+
+		/* Try c in every slot of that column, and take the one that puts
+		 * its middle nearest to the cursor */
+		cfacts = ecalloc(n, sizeof(*cfacts));
+		wl_list_for_each(t, &clients, link)
+			if (t != c && VISIBLEON(t, m) && !t->isfloating && !t->isfullscreen)
+				cfacts[i++] = t->cfact;
+		slot = lo;
+		for (i = lo; i < hi; i++) {
+			facts = c->cfact;
+			for (j = lo; j < hi - 1; j++)
+				facts += cfacts[j];
+			h = (a.height - gap * (hi - lo - 1)) / facts;
+			y = a.y + gap * (i - lo);
+			for (j = lo; j < i; j++)
+				y += cfacts[j] * h;
+			dist = fabs(cursor->y - (y + c->cfact * h / 2));
+			if (best < 0 || dist < best) {
+				best = dist;
+				slot = i;
+			}
+		}
+		free(cfacts);
+		i = 0;
 
 		/* Put it before the client that is now in that slot, or last */
 		wl_list_remove(&c->link);
@@ -2231,6 +2262,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	/* Insert this client into client lists. */
 	wl_list_insert(&clients, &c->link);
 	wl_list_insert(&fstack, &c->flink);
+	c->cfact = 1;
 
 	c->foreign_toplevel_handle = wlr_ext_foreign_toplevel_handle_v1_create(
 			foreign_toplevel_list, &foreign_toplevel_state);
@@ -2398,6 +2430,9 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		resize(grabc, (struct wlr_box){.x = nx, .y = ny,
 			.width = grabc->geom.width, .height = grabc->geom.height}, 1);
 		return;
+	} else if (cursor_mode == CurResize && !grabc->isfloating) {
+		tileresize();
+		return;
 	} else if (cursor_mode == CurResize) {
 		resize(grabc, (struct wlr_box){.x = grabc->geom.x, .y = grabc->geom.y,
 			.width = (int)round(cursor->x) - grabc->geom.x, .height = (int)round(cursor->y) - grabc->geom.y}, 1);
@@ -2436,6 +2471,13 @@ moveresize(const Arg *arg)
 	xytonode(cursor->x, cursor->y, NULL, &grabc, NULL, NULL, NULL);
 	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen)
 		return;
+
+	/* Tiled windows stay tiled when resized */
+	if (arg->ui == CurResize && !grabc->isfloating
+			&& grabc->mon->lt[grabc->mon->sellt]->arrange) {
+		tileresizestart();
+		return;
+	}
 
 	/* Float the window and tell motionnotify to grab it.
 	 * If it was tiled, buttonpress() tiles it again when it is dropped */
@@ -3207,12 +3249,18 @@ void
 tile(Monitor *m)
 {
 	int mw, my, ty, sx, r, i, n = 0, gap = gapsin;
+	double mfacts = 0, sfacts = 0; /* total cfact left in each column */
 	struct wlr_box a = gaparea(m);
 	Client *c;
 
-	wl_list_for_each(c, &clients, link)
-		if (VISIBLEON(c, m) && !c->isfloating && !c->isfullscreen)
-			n++;
+	wl_list_for_each(c, &clients, link) {
+		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
+			continue;
+		if (n++ < m->nmaster)
+			mfacts += c->cfact;
+		else
+			sfacts += c->cfact;
+	}
 	if (n == 0)
 		return;
 
@@ -3228,17 +3276,121 @@ tile(Monitor *m)
 		if (i < m->nmaster) {
 			r = MIN(n, m->nmaster) - i;
 			resize(c, (struct wlr_box){.x = a.x, .y = a.y + my, .width = mw,
-				.height = (a.height - my - gap * (r - 1)) / r}, 0);
+				.height = r == 1 ? a.height - my : (int)((a.height - my
+					- gap * (r - 1)) * (c->cfact / mfacts) + 0.001)}, 0);
 			my += c->geom.height + gap;
+			mfacts -= c->cfact;
 		} else {
 			r = n - i;
 			resize(c, (struct wlr_box){.x = a.x + sx, .y = a.y + ty,
 				.width = a.width - sx,
-				.height = (a.height - ty - gap * (r - 1)) / r}, 0);
+				.height = r == 1 ? a.height - ty : (int)((a.height - ty
+					- gap * (r - 1)) * (c->cfact / sfacts) + 0.001)}, 0);
 			ty += c->geom.height + gap;
+			sfacts -= c->cfact;
 		}
 		i++;
 	}
+}
+
+Client *
+tilebeside(Client *c, int below)
+{
+	/* The client above or below c in its column of the tile layout */
+	Client *t, *prev = NULL;
+	int i = 0;
+
+	wl_list_for_each(t, &clients, link) {
+		if (!VISIBLEON(t, c->mon) || t->isfloating || t->isfullscreen)
+			continue;
+		if (i++ == c->mon->nmaster) {
+			/* The second column starts here */
+			if (below && prev == c)
+				return NULL;
+			prev = NULL;
+		}
+		if (!below && t == c)
+			return prev;
+		if (below && prev == c)
+			return t;
+		prev = t;
+	}
+	return NULL;
+}
+
+void
+tileresize(void)
+{
+	/* Move the edges picked by tileresizestart() to the cursor */
+	Monitor *m = grabc->mon;
+	Client *top, *bottom;
+	struct wlr_box a;
+	float facts;
+	int h, total, min, gap = gapsin;
+
+	if (!m || !VISIBLEON(grabc, m) || grabc->isfullscreen
+			|| m->lt[m->sellt]->arrange != tile)
+		return;
+
+	a = gaparea(m);
+	if (grabcol && a.width > gap)
+		m->mfact = MIN(MAX(((float)cursor->x - grabcx - a.x)
+				/ (float)(a.width - gap), 0.1f), 0.9f);
+
+	top = grabbottom ? grabc : tilebeside(grabc, 0);
+	bottom = grabbottom ? tilebeside(grabc, 1) : grabc;
+	if (top && bottom) {
+		/* Share out the height that these two have between them */
+		total = top->geom.height + bottom->geom.height;
+		min = MIN(total / 2, MAX(a.height / 10, 1));
+		h = MIN(MAX((int)round(cursor->y) - grabcy - top->geom.y, min), total - min);
+		facts = top->cfact + bottom->cfact;
+		top->cfact = facts * ((float)h + 0.5f) / (float)total;
+		bottom->cfact = facts - top->cfact;
+	}
+	tile(m);
+}
+
+void
+tileresizestart(void)
+{
+	/* Resize grabc from the corner nearest to the cursor. The edges between
+	 * tiled windows move, and edges at the side of the screen can't, so then
+	 * the opposite edge is used. */
+	Monitor *m = grabc->mon;
+	Client *c, *above, *below;
+	int master = 0, n = 0, x, vert, gap = gapsin;
+
+	if (m->lt[m->sellt]->arrange != tile)
+		return;
+
+	wl_list_for_each(c, &clients, link) {
+		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
+			continue;
+		if (c == grabc)
+			master = n < m->nmaster;
+		n++;
+	}
+	above = tilebeside(grabc, 0);
+	below = tilebeside(grabc, 1);
+	vert = above || below;
+	grabcol = m->nmaster > 0 && n > m->nmaster;
+	if (!vert && !grabcol)
+		return;
+
+	/* The only edge between columns is on the right of the first one */
+	x = master ? grabc->geom.x + grabc->geom.width : grabc->geom.x - gap;
+	grabcx = (int)round(cursor->x) - x;
+	grabbottom = below && (!above
+			|| cursor->y > grabc->geom.y + grabc->geom.height / 2.0);
+	grabcy = (int)round(cursor->y) - (grabbottom || !above
+			? grabc->geom.y + grabc->geom.height
+			: above->geom.y + above->geom.height);
+
+	cursor_mode = CurResize;
+	wlr_cursor_set_xcursor(cursor, cursor_mgr, !vert ? "ew-resize"
+			: !grabcol ? "ns-resize"
+			: grabbottom == master ? "nwse-resize" : "nesw-resize");
 }
 
 void

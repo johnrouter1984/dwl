@@ -43,7 +43,8 @@ Then log out, and log in as that user.
 sudo pacman -Syu --needed base-devel git github-cli \
     wlroots0.20 wayland-protocols fcft tllist \
     foot wmenu swaybg ttf-dejavu mesa polkit \
-    pipewire wireplumber pipewire-pulse brightnessctl playerctl
+    pipewire wireplumber pipewire-pulse brightnessctl playerctl \
+    xorg-xwayland
 sudo usermod -aG video,input "$(whoami)"
 sudo reboot
 ```
@@ -59,6 +60,7 @@ If pacman asks you to choose between packages, press Enter for the default.
 | `mesa` `polkit` | Graphics, and access to the screen and keyboard |
 | `pipewire` `wireplumber` `pipewire-pulse` | Sound |
 | `brightnessctl` `playerctl` | Brightness and media keys |
+| `xorg-xwayland` | X11 programs such as Steam |
 
 ## 3. Build dwl
 
@@ -334,6 +336,8 @@ exist, the one in `Pictures` is used.
 - **Super+C** closes a window
 - **Super+B** hides or shows the bar
 - **Super+drag** moves a window to another spot in the tiling
+- **Super+right-click drag** resizes a window. Tiled windows stay tiled, and the
+  ones beside them make room
 - **Super+V** makes a window float, or tiles it again
 - **Super+M** quits dwl straight away
 
@@ -342,6 +346,10 @@ All the keybindings are in `config.h`, along with the colours, text size and gap
 
 The launcher's colours are set separately, in `menucmd`. If you change the bar's
 colours, change those to match.
+
+X11 programs such as Steam need Xwayland (Arch: `sudo pacman -S xorg-xwayland`).
+If dwl was built without support for it, rebuild it with the commands in
+[Changing or updating it](#changing-or-updating-it).
 
 **Super+E** opens Dolphin, which isn't installed by default: `doas apk add dolphin`
 on Alpine, `sudo pacman -S dolphin` on Arch.

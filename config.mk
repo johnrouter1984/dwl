@@ -24,11 +24,12 @@ WLR_LIBS = `$(PKG_CONFIG) --libs wlroots-0.20`
 #	-I$(PWD)/wlroots/0.20/include/wlroots-0.20
 #WLR_LIBS = -Wl,-rpath,$(PWD)/wlroots/0.20/lib64 -L$(PWD)/wlroots/0.20/lib64 -lwlroots-0.20
 
-XWAYLAND =
-XLIBS =
-# Uncomment to build XWayland support
-#XWAYLAND = -DXWAYLAND
-#XLIBS = xcb xcb-icccm
+# XWayland runs X11 programs such as Steam. It's built in when wlroots supports
+# it and the xcb-icccm library is there.
+XWAYLAND != $(PKG_CONFIG) --exists xcb xcb-icccm && \
+	[ "`$(PKG_CONFIG) --variable=have_xwayland wlroots-0.20`" = true ] && \
+	echo -DXWAYLAND || true
+XLIBS != [ -n "$(XWAYLAND)" ] && echo xcb xcb-icccm || true
 
 # dwl itself only uses C99 features, but wlroots' headers use anonymous unions (C11).
 # To avoid warnings about them, we do not use -std=c99 and instead of using the
