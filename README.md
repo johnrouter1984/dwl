@@ -85,6 +85,9 @@ Copy a JPG or PNG to `~/wallpaper.jpg` (that name works for a PNG too):
 cp /path/to/picture.jpg ~/wallpaper.jpg
 ```
 
+For the Gallant font, also do [Install the Gallant font](#install-the-gallant-font)
+before you start dwl.
+
 ## 5. Start it
 
 From the text console, as your user:
@@ -179,6 +182,9 @@ Copy a JPG or PNG to `~/wallpaper.jpg` (that name works for a PNG too):
 cp /path/to/picture.jpg ~/wallpaper.jpg
 ```
 
+For the Gallant font, also do [Install the Gallant font](#install-the-gallant-font)
+before you start dwl.
+
 ## 5. Start it
 
 From the text console, as your user:
@@ -219,9 +225,42 @@ there's no image at `~/wallpaper.jpg`.
 - **Super+M** quits dwl straight away
 
 All the keybindings are in `config.h`, along with the colours, text size and gaps
-(`gapsin` between windows, `gapsout` at the screen edges, `0` for none). **Super+E** opens Dolphin, which isn't
-installed by default: `doas apk add dolphin` on Alpine, `sudo pacman -S dolphin`
-on Arch.
+(`gapsin` between windows, `gapsout` at the screen edges, `0` for none).
+
+**Super+E** opens Dolphin, which isn't installed by default: `doas apk add dolphin`
+on Alpine, `sudo pacman -S dolphin` on Arch.
+
+## Install the Gallant font
+
+Gallant is the font from old Sun workstations. Run this once, as your user. It's
+the same on Arch and Alpine:
+
+```sh
+git clone https://github.com/NanoBillion/gallant ~/gallant
+git -C ~/gallant checkout -q 50bf945f0c9a7d863419c3388e7d595ff9b16b6b
+mkdir -p ~/.local/share/fonts
+cp ~/gallant/gallant.ttf ~/.local/share/fonts/
+fc-cache -f
+```
+
+`fc-match "Gallant Raster Term"` should now print `gallant.ttf`.
+
+**dwl** is already set to use it, in `config.h`. Quit dwl and start it again to
+see it in the bar. Until the font is installed, the bar uses the normal one:
+
+```c
+static const char *fonts[]                 = {"Gallant Raster Term,monospace:pixelsize=22"};
+```
+
+**foot** needs this, once. New terminals then use it:
+
+```sh
+mkdir -p ~/.config/foot
+printf '\n[main]\nfont=Gallant Raster Term:pixelsize=22\n' >> ~/.config/foot/foot.ini
+```
+
+Gallant is drawn on a grid 22 pixels high, so it's sharpest at `pixelsize=22` or
+`44`. To go back to the normal font, use `monospace:size=12` in both places.
 
 ## Changing or updating it
 
