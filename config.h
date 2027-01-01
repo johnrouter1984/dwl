@@ -7,8 +7,8 @@
 static const int sloppyfocus               = 1;  /* focus follows mouse */
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
 static const unsigned int borderpx         = 1;  /* border pixel of windows */
-static const unsigned int gapsin           = 5;  /* gap between windows */
-static const unsigned int gapsout          = 20; /* gap at the screen edges */
+static const unsigned int gapsin           = 3;  /* gap between windows */
+static const unsigned int gapsout          = 3;  /* gap at the screen edges */
 static const unsigned int snap             = 32; /* snap pixel */
 static const int showbar                   = 1; /* 0 means no bar */
 static const int topbar                    = 1; /* 0 means bottom bar */
