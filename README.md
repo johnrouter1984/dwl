@@ -335,11 +335,15 @@ exist, the one in `Pictures` is used.
 - **Super+A** opens the app launcher
 - **Super+C** closes a window
 - **Super+B** hides or shows the bar
-- **Super+drag** moves a window to another spot in the tiling
+- **Super+drag** moves a window to another spot in the tiling. Drop it on a half
+  of the screen to share that half with the window there
 - **Super+right-click drag** resizes a window. Tiled windows stay tiled, and the
   ones beside them make room
 - **Super+V** makes a window float, or tiles it again
 - **Super+M** quits dwl straight away
+
+Two windows are always side by side. A new window opens on the left, and the ones
+that don't fit on the left stack on the right.
 
 All the keybindings are in `config.h`, along with the colours, text size and gaps
 (`gapsin` between windows, `gapsout` at the screen edges, `0` for none).

@@ -85,6 +85,7 @@
 
 /* macros */
 #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
+#define TILEDON(C, M)           (VISIBLEON(C, M) && !(C)->isfloating)
 #define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->tags & (M)->tagset[(M)->seltags]))
 #define TAGMASK                 ((1u << LENGTH(tags)) - 1)
 #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
@@ -137,6 +138,9 @@ typedef struct {
 	struct wlr_box prev; /* layout-relative, includes border */
 	struct wlr_box bounds; /* only width and height are used */
 	float cfact; /* share of the height of its column when tiled */
+	int left; /* tiled in the left column, not the right one */
+	int keepleft; /* left, without the changes made to fill an empty column */
+	int newtile; /* tile() has yet to put it at the top left */
 	union {
 		struct wlr_xdg_surface *xdg;
 		struct wlr_xwayland_surface *xwayland;
@@ -246,7 +250,6 @@ struct Monitor {
 	uint32_t tagset[2];
 	float mfact;
 	int gamma_lut_changed;
-	int nmaster;
 	char ltsymbol[16];
 	int asleep;
 	Drwl *drw;
@@ -258,7 +261,7 @@ struct Monitor {
 typedef struct {
 	const char *name;
 	float mfact;
-	int nmaster;
+	int nmaster; /* unused: windows remember which column they are in */
 	float scale;
 	const Layout *lt;
 	enum wl_output_transform rr;
@@ -395,6 +398,9 @@ static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
 static void tile(Monitor *m);
 static Client *tilebeside(Client *c, int below);
+static void tilebalance(Monitor *m);
+static void tilecolumns(Monitor *m);
+static void tilekeep(Monitor *m);
 static void tileresize(void);
 static void tileresizestart(void);
 static void togglebar(const Arg *arg);
@@ -1347,7 +1353,6 @@ createmon(struct wl_listener *listener, void *data)
 			m->m.x = r->x;
 			m->m.y = r->y;
 			m->mfact = r->mfact;
-			m->nmaster = r->nmaster;
 			m->lt[0] = r->lt;
 			m->lt[1] = &layouts[LENGTH(layouts) > 1 && r->lt != &layouts[1]];
 			strncpy(m->ltsymbol, m->lt[m->sellt]->symbol, sizeof(m->ltsymbol));
@@ -1775,46 +1780,46 @@ drawbars(void)
 void
 droptile(Client *c)
 {
-	/* Tile c in the slot of the tile layout that is under the cursor */
+	/* Tile c where the cursor is: in the column under it, above or below the
+	 * windows that are there. They share the height of the column. */
 	Monitor *m = c->mon;
-	Client *t;
+	Client *t, *other = NULL;
 	struct wl_list *pos;
 	struct wlr_box a;
-	int n = 1, i = 0, j, lo, hi, nmaster, mw, slot, gap = gapsin;
-	double y, h, dist, best = -1, facts;
+	int n = 0, i, j, k = 0, slot = 0, gap = gapsin;
+	double y, h, dist, best = -1, facts = c->cfact;
 	float *cfacts;
 
 	if (m && VISIBLEON(c, m) && m->lt[m->sellt]->arrange == tile && m->w.height > 0) {
-		a = gaparea(m);
-		wl_list_for_each(t, &clients, link)
-			if (t != c && VISIBLEON(t, m) && !t->isfloating && !t->isfullscreen)
-				n++;
-
 		/* This has to match the geometry used in tile() */
-		nmaster = MIN(n, m->nmaster);
-		if (n > m->nmaster)
-			mw = m->nmaster ? (int)roundf((a.width - gap) * m->mfact) : 0;
-		else
-			mw = m->w.width;
-		lo = mw && cursor->x < a.x + mw + gap / 2 ? 0 : nmaster;
-		hi = lo ? n : nmaster;
-		if (!mw)
-			hi = n;
+		a = gaparea(m);
+		c->left = cursor->x < a.x + (int)roundf((a.width - gap) * m->mfact) + gap / 2;
+		c->newtile = 0;
+		wl_list_for_each(t, &clients, link) {
+			if (t != c && TILEDON(t, m) && !t->isfullscreen) {
+				n++;
+				other = t;
+			}
+		}
+		/* Two windows are always side by side */
+		if (n == 1)
+			other->left = !c->left;
+		tilekeep(m);
+		c->keepleft = c->left;
 
-		/* Try c in every slot of that column, and take the one that puts
+		cfacts = ecalloc(n + 1, sizeof(*cfacts));
+		wl_list_for_each(t, &clients, link) {
+			if (t != c && TILEDON(t, m) && !t->isfullscreen && t->left == c->left) {
+				cfacts[k++] = t->cfact;
+				facts += t->cfact;
+			}
+		}
+		/* Try c in every slot of the column, and take the one that puts
 		 * its middle nearest to the cursor */
-		cfacts = ecalloc(n, sizeof(*cfacts));
-		wl_list_for_each(t, &clients, link)
-			if (t != c && VISIBLEON(t, m) && !t->isfloating && !t->isfullscreen)
-				cfacts[i++] = t->cfact;
-		slot = lo;
-		for (i = lo; i < hi; i++) {
-			facts = c->cfact;
-			for (j = lo; j < hi - 1; j++)
-				facts += cfacts[j];
-			h = (a.height - gap * (hi - lo - 1)) / facts;
-			y = a.y + gap * (i - lo);
-			for (j = lo; j < i; j++)
+		h = (a.height - gap * k) / facts;
+		for (i = 0; i <= k; i++) {
+			y = a.y + gap * i;
+			for (j = 0; j < i; j++)
 				y += cfacts[j] * h;
 			dist = fabs(cursor->y - (y + c->cfact * h / 2));
 			if (best < 0 || dist < best) {
@@ -1823,18 +1828,20 @@ droptile(Client *c)
 			}
 		}
 		free(cfacts);
-		i = 0;
 
-		/* Put it before the client that is now in that slot, or last */
+		/* Put it before the client that is now in that slot, or after the
+		 * last one in the column */
 		wl_list_remove(&c->link);
-		pos = clients.prev;
+		pos = c->left ? &clients : clients.prev;
+		i = 0;
 		wl_list_for_each(t, &clients, link) {
-			if (!VISIBLEON(t, m) || t->isfloating || t->isfullscreen)
+			if (!TILEDON(t, m) || t->isfullscreen || t->left != c->left)
 				continue;
 			if (i++ == slot) {
 				pos = t->link.prev;
 				break;
 			}
+			pos = &t->link;
 		}
 		wl_list_insert(pos, &c->link);
 	}
@@ -2035,9 +2042,28 @@ handlesig(int signo)
 void
 incnmaster(const Arg *arg)
 {
+	/* Move a window to the left column (arg > 0) or the right one. Neither
+	 * is ever left empty. */
+	Client *c, *first = NULL, *last = NULL;
+	int nleft = 0, nright = 0;
+
 	if (!arg || !selmon)
 		return;
-	selmon->nmaster = MAX(selmon->nmaster + arg->i, 0);
+	wl_list_for_each(c, &clients, link) {
+		if (!TILEDON(c, selmon))
+			continue;
+		if (c->left) {
+			nleft++;
+			last = c;
+		} else if (!nright++) {
+			first = c;
+		}
+	}
+	if (arg->i > 0 && nright > 1)
+		first->left = 1;
+	else if (arg->i < 0 && nleft > 1)
+		last->left = 0;
+	tilekeep(selmon);
 	arrange(selmon);
 }
 
@@ -2263,6 +2289,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	wl_list_insert(&clients, &c->link);
 	wl_list_insert(&fstack, &c->flink);
 	c->cfact = 1;
+	c->newtile = 1;
 
 	c->foreign_toplevel_handle = wlr_ext_foreign_toplevel_handle_v1_create(
 			foreign_toplevel_list, &foreign_toplevel_state);
@@ -3248,49 +3275,107 @@ tagmon(const Arg *arg)
 void
 tile(Monitor *m)
 {
-	int mw, my, ty, sx, r, i, n = 0, gap = gapsin;
-	double mfacts = 0, sfacts = 0; /* total cfact left in each column */
+	int mw, my = 0, ty = 0, sx, r, *y, x, w, nl = 0, nr = 0, gap = gapsin;
+	double lfacts = 0, rfacts = 0, *facts; /* total cfact left in each column */
 	struct wlr_box a = gaparea(m);
 	Client *c;
 
-	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
-			continue;
-		if (n++ < m->nmaster)
-			mfacts += c->cfact;
-		else
-			sfacts += c->cfact;
-	}
-	if (n == 0)
-		return;
+	tilecolumns(m);
 
-	if (n > m->nmaster)
-		mw = m->nmaster ? (int)roundf((a.width - gap) * m->mfact) : 0;
-	else
-		mw = a.width;
-	sx = mw ? mw + gap : 0; /* where the stack starts */
-	i = my = ty = 0;
+	/* Fullscreen windows keep their column, but aren't tiled in it */
 	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
+		if (!TILEDON(c, m) || c->isfullscreen)
 			continue;
-		if (i < m->nmaster) {
-			r = MIN(n, m->nmaster) - i;
-			resize(c, (struct wlr_box){.x = a.x, .y = a.y + my, .width = mw,
-				.height = r == 1 ? a.height - my : (int)((a.height - my
-					- gap * (r - 1)) * (c->cfact / mfacts) + 0.001)}, 0);
-			my += c->geom.height + gap;
-			mfacts -= c->cfact;
+		if (c->left) {
+			nl++;
+			lfacts += c->cfact;
 		} else {
-			r = n - i;
-			resize(c, (struct wlr_box){.x = a.x + sx, .y = a.y + ty,
-				.width = a.width - sx,
-				.height = r == 1 ? a.height - ty : (int)((a.height - ty
-					- gap * (r - 1)) * (c->cfact / sfacts) + 0.001)}, 0);
-			ty += c->geom.height + gap;
-			sfacts -= c->cfact;
+			nr++;
+			rfacts += c->cfact;
 		}
-		i++;
 	}
+	if (nl && nr)
+		mw = (int)roundf((a.width - gap) * m->mfact);
+	else
+		mw = nl ? a.width : 0;
+	sx = mw ? mw + gap : 0; /* where the right column starts */
+
+	wl_list_for_each(c, &clients, link) {
+		if (!TILEDON(c, m) || c->isfullscreen)
+			continue;
+		x = c->left ? 0 : sx;
+		w = c->left ? mw : a.width - sx;
+		y = c->left ? &my : &ty;
+		facts = c->left ? &lfacts : &rfacts;
+		r = c->left ? nl-- : nr--;
+		resize(c, (struct wlr_box){.x = a.x + x, .y = a.y + *y, .width = w,
+			.height = r == 1 ? a.height - *y : (int)((a.height - *y
+				- gap * (r - 1)) * (c->cfact / *facts) + 0.001)}, 0);
+		*y += c->geom.height + gap;
+		*facts -= c->cfact;
+	}
+}
+
+void
+tilecolumns(Monitor *m)
+{
+	/* Pick the column of each tiled window. New ones go at the top left. */
+	Client *c, *t, *last;
+
+	tilebalance(m);
+	wl_list_for_each_reverse(c, &clients, link) {
+		if (!TILEDON(c, m) || !c->newtile)
+			continue;
+		tilekeep(m);
+		/* The lowest window on the left makes room, at the top right */
+		last = NULL;
+		wl_list_for_each(t, &clients, link)
+			if (t != c && TILEDON(t, m) && t->left && !t->newtile)
+				last = t;
+		if (last) {
+			last->keepleft = 0;
+			wl_list_remove(&last->link);
+			wl_list_insert(&c->link, &last->link);
+		}
+		c->keepleft = 1;
+		c->newtile = 0;
+		tilebalance(m);
+	}
+}
+
+void
+tilekeep(Monitor *m)
+{
+	/* Make the columns that windows are shown in now the ones they stay in */
+	Client *c;
+
+	wl_list_for_each(c, &clients, link)
+		if (TILEDON(c, m) && !c->newtile)
+			c->keepleft = c->left;
+}
+
+void
+tilebalance(Monitor *m)
+{
+	/* Two windows are always side by side, so neither column may be empty.
+	 * This is temporary: if a window comes back (after floating, say) the
+	 * others go back to where they were. */
+	Client *c, *first = NULL, *last = NULL;
+	int nleft = 0, n = 0;
+
+	wl_list_for_each(c, &clients, link) {
+		if (!TILEDON(c, m) || c->newtile)
+			continue;
+		c->left = c->keepleft;
+		if (!n++)
+			first = c;
+		last = c;
+		nleft += c->left;
+	}
+	if (n > 1 && nleft == 0)
+		first->left = 1;
+	else if (n > 1 && nleft == n)
+		last->left = 0;
 }
 
 Client *
@@ -3298,17 +3383,10 @@ tilebeside(Client *c, int below)
 {
 	/* The client above or below c in its column of the tile layout */
 	Client *t, *prev = NULL;
-	int i = 0;
 
 	wl_list_for_each(t, &clients, link) {
-		if (!VISIBLEON(t, c->mon) || t->isfloating || t->isfullscreen)
+		if (!TILEDON(t, c->mon) || t->isfullscreen || t->left != c->left)
 			continue;
-		if (i++ == c->mon->nmaster) {
-			/* The second column starts here */
-			if (below && prev == c)
-				return NULL;
-			prev = NULL;
-		}
 		if (!below && t == c)
 			return prev;
 		if (below && prev == c)
@@ -3359,27 +3437,23 @@ tileresizestart(void)
 	 * the opposite edge is used. */
 	Monitor *m = grabc->mon;
 	Client *c, *above, *below;
-	int master = 0, n = 0, x, vert, gap = gapsin;
+	int x, vert, gap = gapsin;
 
 	if (m->lt[m->sellt]->arrange != tile)
 		return;
 
-	wl_list_for_each(c, &clients, link) {
-		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
-			continue;
-		if (c == grabc)
-			master = n < m->nmaster;
-		n++;
-	}
+	grabcol = 0;
+	wl_list_for_each(c, &clients, link)
+		if (TILEDON(c, m) && !c->isfullscreen && c->left != grabc->left)
+			grabcol = 1;
 	above = tilebeside(grabc, 0);
 	below = tilebeside(grabc, 1);
 	vert = above || below;
-	grabcol = m->nmaster > 0 && n > m->nmaster;
 	if (!vert && !grabcol)
 		return;
 
-	/* The only edge between columns is on the right of the first one */
-	x = master ? grabc->geom.x + grabc->geom.width : grabc->geom.x - gap;
+	/* The only edge between columns is on the right of the left one */
+	x = grabc->left ? grabc->geom.x + grabc->geom.width : grabc->geom.x - gap;
 	grabcx = (int)round(cursor->x) - x;
 	grabbottom = below && (!above
 			|| cursor->y > grabc->geom.y + grabc->geom.height / 2.0);
@@ -3390,7 +3464,7 @@ tileresizestart(void)
 	cursor_mode = CurResize;
 	wlr_cursor_set_xcursor(cursor, cursor_mgr, !vert ? "ew-resize"
 			: !grabcol ? "ns-resize"
-			: grabbottom == master ? "nwse-resize" : "nesw-resize");
+			: grabbottom == grabc->left ? "nwse-resize" : "nesw-resize");
 }
 
 void
@@ -3776,33 +3850,35 @@ xytonode(double x, double y, struct wlr_surface **psurface,
 void
 zoom(const Arg *arg)
 {
-	Client *c, *sel = focustop(selmon);
+	Client *c, *t, *first = NULL, *sel = focustop(selmon);
 
 	if (!sel || !selmon || !selmon->lt[selmon->sellt]->arrange || sel->isfloating)
 		return;
 
-	/* Search for the first tiled window that is not sel, marking sel as
-	 * NULL if we pass it along the way */
-	wl_list_for_each(c, &clients, link) {
-		if (VISIBLEON(c, selmon) && !c->isfloating) {
-			if (c != sel)
-				break;
-			sel = NULL;
-		}
+	/* Move sel to the top left. If it's there already, move the next window
+	 * there instead. */
+	wl_list_for_each(t, &clients, link)
+		if (!first && TILEDON(t, selmon) && t->left)
+			first = t;
+	c = sel;
+	if (sel == first) {
+		c = NULL;
+		wl_list_for_each(t, &clients, link)
+			if (t != sel && TILEDON(t, selmon) && (!c || (t->left && !c->left)))
+				c = t;
 	}
 
 	/* Return if no other tiled window was found */
-	if (&c->link == &clients)
+	if (!c)
 		return;
 
-	/* If we passed sel, move c to the front; otherwise, move sel to the
-	 * front */
-	if (!sel)
-		sel = c;
-	wl_list_remove(&sel->link);
-	wl_list_insert(&clients, &sel->link);
+	tilekeep(selmon);
+	if (!c->left)
+		c->newtile = 1;
+	wl_list_remove(&c->link);
+	wl_list_insert(&clients, &c->link);
 
-	focusclient(sel, 1);
+	focusclient(c, 1);
 	arrange(selmon);
 }
 
