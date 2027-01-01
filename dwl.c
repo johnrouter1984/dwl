@@ -173,6 +173,7 @@ typedef struct {
 	struct wl_listener set_hints;
 	struct wl_listener set_override_redirect;
 	struct wl_listener map_request;
+	struct wl_listener minimize_x11;
 	int unmanaged; /* override-redirect: menus, tooltips and the like */
 #endif
 	unsigned int bw;
@@ -547,6 +548,7 @@ static void dissociatex11(struct wl_listener *listener, void *data);
 static void setgeometryx11(struct wl_listener *listener, void *data);
 static void setoverrideredirectx11(struct wl_listener *listener, void *data);
 static void maprequestx11(struct wl_listener *listener, void *data);
+static void minimizenotifyx11(struct wl_listener *listener, void *data);
 static xcb_atom_t getatomx11(xcb_connection_t *xc, const char *name);
 static void sethints(struct wl_listener *listener, void *data);
 static void xwaylandready(struct wl_listener *listener, void *data);
@@ -1666,6 +1668,7 @@ destroynotify(struct wl_listener *listener, void *data)
 		wl_list_remove(&c->set_hints.link);
 		wl_list_remove(&c->set_override_redirect.link);
 		wl_list_remove(&c->map_request.link);
+		wl_list_remove(&c->minimize_x11.link);
 	} else
 #endif
 	{
@@ -2337,6 +2340,18 @@ mapnotify(struct wl_listener *listener, void *data)
 		c->capture.image_capture_scene_surface = wlr_scene_surface_create(&c->image_capture_scene->tree, c->surface.xwayland->surface);
 #endif
 
+
+#ifdef XWAYLAND
+	/* Programs can start minimized, which dwl doesn't do. They only restore
+	 * themselves when they see the state change from one to the other. */
+	if (c->type == X11 && (c->surface.xwayland->minimized
+			|| (c->surface.xwayland->hints
+				&& c->surface.xwayland->hints->flags & XCB_ICCCM_WM_HINT_STATE
+				&& c->surface.xwayland->hints->initial_state == XCB_ICCCM_WM_STATE_ICONIC))) {
+		wlr_xwayland_surface_set_minimized(c->surface.xwayland, 1);
+		wlr_xwayland_surface_set_minimized(c->surface.xwayland, 0);
+	}
+#endif
 
 	/* Windows can ask to be fullscreen before they are mapped, as games do */
 	c->wasfullscreen = 0;
@@ -4135,6 +4150,7 @@ createnotifyx11(struct wl_listener *listener, void *data)
 	LISTEN(&xsurface->events.request_activate, &c->activate, activatex11);
 	LISTEN(&xsurface->events.request_configure, &c->configure, configurex11);
 	LISTEN(&xsurface->events.request_fullscreen, &c->fullscreen, fullscreennotify);
+	LISTEN(&xsurface->events.request_minimize, &c->minimize_x11, minimizenotifyx11);
 	LISTEN(&xsurface->events.set_geometry, &c->set_geometry, setgeometryx11);
 	LISTEN(&xsurface->events.set_hints, &c->set_hints, sethints);
 	LISTEN(&xsurface->events.map_request, &c->map_request, maprequestx11);
@@ -4211,6 +4227,16 @@ maprequestx11(struct wl_listener *listener, void *data)
 		}
 	}
 	free(reply);
+}
+
+void
+minimizenotifyx11(struct wl_listener *listener, void *data)
+{
+	/* dwl can't minimize windows, so they stay where they are. The window has
+	 * to be told so, or it waits for an answer, or stops drawing itself
+	 * because it believes that it's hidden. */
+	Client *c = wl_container_of(listener, c, minimize_x11);
+	wlr_xwayland_surface_set_minimized(c->surface.xwayland, 0);
 }
 
 xcb_atom_t
