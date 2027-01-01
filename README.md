@@ -4,6 +4,7 @@ dwl 0.9 with Hyprland-style keybindings, a bar with a clock, a wallpaper and
 sound. Follow the part for your system, then read [Using it](#using-it):
 
 - [Arch Linux](#arch-linux)
+- [Fedora, switching from Hyprland](#fedora-switching-from-hyprland)
 - [Alpine Linux](#alpine-linux)
 
 # Arch Linux
@@ -115,6 +116,117 @@ From then on, type your username and password as usual and dwl opens. Super+M
 takes you back to the text console. If dwl ever fails to start, press
 Ctrl+Alt+F2 to log in without it.
 
+# Fedora, switching from Hyprland
+
+For Fedora **44 or 45** with Hyprland from the `lionheartp/Hyprland` COPR and
+the SDDM login screen. `rpm -E %fedora` shows your version. Hyprland stays
+installed until dwl works, so you can always go back.
+
+## 1. Install the packages
+
+```sh
+sudo dnf upgrade --refresh
+PKGS="gcc make git gh gawk wlroots-devel wayland-devel wayland-protocols-devel
+libinput-devel libxkbcommon-devel fcft-devel tllist-devel pixman-devel libdrm-devel
+foot wmenu swaybg wlr-randr dejavu-sans-mono-fonts mesa-dri-drivers polkit
+pipewire wireplumber pipewire-pulseaudio brightnessctl playerctl"
+sudo dnf install $(echo $PKGS)
+sudo dnf mark user $(echo $PKGS)
+```
+
+The last line tells Fedora that you want these, so it doesn't clear them away
+with Hyprland later.
+
+## 2. Build dwl
+
+The repo is private, so sign in to GitHub:
+
+```sh
+gh auth login -h github.com -p https -w
+```
+
+It shows a code. Open <https://github.com/login/device> and enter it there. Then:
+
+```sh
+gh repo clone johnrouter1984/dwl ~/dwl
+cd ~/dwl
+make
+sudo make install
+```
+
+## 3. Wallpaper, font and monitors
+
+- Put your wallpaper at `~/Pictures/wallpaper.jpg`.
+- Do [Install the Gallant font](#install-the-gallant-font).
+- Do [Several monitors](#several-monitors).
+
+## 4. Try it
+
+Log out of Hyprland, so you're at the SDDM login screen. Press **Ctrl+Alt+F3**,
+log in there, and run:
+
+```sh
+start-dwl
+```
+
+Check that **Super+Q** opens a terminal, then press **Super+M** to quit. Don't go
+on until this works.
+
+## 5. Start dwl when you log in
+
+Run this once, as your user. You log in on the text console, and dwl starts right
+after:
+
+```sh
+cat >> ~/.bash_profile <<'END'
+
+# start dwl when logging in on the first console
+if [ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
+	start-dwl
+fi
+END
+```
+
+## 6. Remove Hyprland and SDDM
+
+Do this from that text console (**Ctrl+Alt+F3**), not from inside Hyprland. First
+turn on the text login for the first console, which Fedora leaves off, and turn
+off SDDM:
+
+```sh
+sudo systemctl enable getty@tty1
+sudo systemctl disable sddm
+sudo systemctl set-default multi-user.target
+```
+
+Then remove SDDM and everything that came from the COPR:
+
+```sh
+sudo dnf remove --no-autoremove sddm $(dnf repoquery --installed --qf '%{name} %{from_repo}\n' | grep lionheartp | cut -d' ' -f1)
+sudo dnf copr remove lionheartp/Hyprland
+sudo dnf install wayland-protocols-devel
+```
+
+The last line puts back a package dwl is built with, in case yours came from the
+COPR.
+
+**Keep `--no-autoremove`.** Without it, Fedora also removes your sound and other
+things dwl needs. Read the list before you answer `y`: it should be Hyprland's
+packages, SDDM, and anything else you got from the COPR, such as `kitty` or
+`waybar`. To keep using one of those, install Fedora's own version afterwards.
+
+```sh
+sudo reboot
+```
+
+Log in at the text prompt and dwl starts. Your old Hyprland settings are still in
+`~/.config/hypr`, and you can delete that folder when you no longer want them.
+
+If you see no login prompt after the restart, press **Ctrl+Alt+F3** for one.
+
+To get SDDM back, run `sudo dnf install sddm`, `sudo systemctl enable sddm` and
+`sudo systemctl set-default graphical.target`.
+
 # Alpine Linux
 
 Needs Alpine **3.24 or newer**, for wlroots 0.20.
@@ -214,10 +326,11 @@ Ctrl+Alt+F2 to log in without it.
 # Using it
 
 You'll see your wallpaper with a bar along the top. If the background is black,
-there's no image at `~/wallpaper.jpg`.
+there's no image at `~/Pictures/wallpaper.jpg` or `~/wallpaper.jpg`. If both
+exist, the one in `Pictures` is used.
 
 - **Super+Q** opens a terminal (Super+Shift+Enter does too)
-- **Super+R** opens the app launcher
+- **Super+A** opens the app launcher
 - **Super+C** closes a window
 - **Super+B** hides or shows the bar
 - **Super+drag** moves a window to another spot in the tiling
@@ -236,7 +349,7 @@ on Alpine, `sudo pacman -S dolphin` on Arch.
 ## Install the Gallant font
 
 Gallant is the font from old Sun workstations. Run this once, as your user. It's
-the same on Arch and Alpine:
+the same on every system:
 
 ```sh
 git clone https://github.com/NanoBillion/gallant ~/gallant
@@ -249,7 +362,7 @@ fc-cache -f
 `fc-match "Gallant Raster Term"` should now print `gallant.ttf`.
 
 **dwl** is already set to use it, in `config.h`. Quit dwl and start it again to
-see it in the bar and the launcher (Super+R). Until the font is installed, they
+see it in the bar and the launcher (Super+A). Until the font is installed, they
 use the normal one:
 
 ```c
@@ -271,6 +384,44 @@ is the same size as `pixelsize=22`.
 To go back to the normal font, use `monospace:size=12` for the bar and foot, and
 `monospace 12` for the launcher.
 
+## Several monitors
+
+Resolution, refresh rate and order go in `~/.config/dwl/monitors`, which belongs to
+one computer and isn't part of this repo. It needs `wlr-randr` (Arch:
+`sudo pacman -S wlr-randr`, Alpine: `doas apk add wlr-randr`).
+
+This is for 1920x1080 at 240 Hz on DP-1, with 1920x1080 at 144 Hz on DP-2 to its
+right:
+
+```sh
+mkdir -p ~/.config/dwl
+cat > ~/.config/dwl/monitors <<'END'
+# Finds the exact mode a monitor offers that is closest to a size and refresh rate
+mode() {
+	wlr-randr | awk -v out="$1" -v size="$2" -v rate="$3" '
+		/^[^ ]/ { on = ($1 == out) }
+		on && $1 == size {
+			d = $3 - rate; if (d < 0) d = -d
+			if (best == "" || d < min) { min = d; best = $1 "@" $3 "Hz" }
+		}
+		END { print best }'
+}
+
+# DP-1 on the left, DP-2 on the right
+wlr-randr --output DP-1 --mode "$(mode DP-1 1920x1080 240)" --pos 0,0
+wlr-randr --output DP-2 --mode "$(mode DP-2 1920x1080 144)" --pos 1920,0
+END
+```
+
+dwl reads it each time it starts. To apply changes straight away, run
+`sh ~/.config/dwl/monitors` inside dwl. `wlr-randr` lists your monitors and what
+they support.
+
+- **Order:** `--pos` is where a monitor's top-left corner goes, as `across,down`.
+  To put DP-2 on the left, give DP-2 `0,0` and DP-1 `1920,0`.
+- **Super+,** and **Super+.** move to the monitor on the left or right. Add
+  **Shift** to take the window with you.
+
 ## Changing or updating it
 
 After editing `config.h` or `start-dwl` (the clock and wallpaper), run this in
@@ -288,7 +439,7 @@ Then quit dwl and start it again.
 
 Set your time zone, then restart dwl:
 
-- **Arch:** `sudo timedatectl set-timezone Region/City`, such as
+- **Arch and Fedora:** `sudo timedatectl set-timezone Region/City`, such as
   `Europe/London`. `timedatectl list-timezones` shows them all.
 - **Alpine:** `doas setup-timezone`
 

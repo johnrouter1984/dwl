@@ -1,6 +1,15 @@
 #!/bin/sh
 # Start dwl with a clock in the bar, a wallpaper and sound.
 
+# Use the first of these that exists
+for wallpaper in "$HOME/Pictures/wallpaper.jpg" "$HOME/wallpaper.jpg"; do
+	[ -f "$wallpaper" ] && break
+done
+export wallpaper
+
+# Monitor settings for this computer only, if there are any (see the README)
+export monitors="$HOME/.config/dwl/monitors"
+
 # The bar shows the last line written here. The clock stops when dwl exits.
 status="${XDG_RUNTIME_DIR:-/tmp}/dwl-status"
 [ -p "$status" ] || mkfifo "$status"
@@ -9,16 +18,18 @@ while kill -0 $$ 2>/dev/null && date '+%-I:%M %p'; do
 done > "$status" &
 
 if [ -d /run/systemd/system ]; then
-	# systemd (Arch) already runs a session bus and starts sound itself
+	# systemd (Arch, Fedora) already runs a session bus and starts sound itself
 	exec dwl -s '
 		systemctl --user import-environment WAYLAND_DISPLAY
-		swaybg -m fill -i "$HOME/wallpaper.jpg" &
+		[ -f "$monitors" ] && sh "$monitors"
+		swaybg -m fill -i "$wallpaper" &
 		wait
 	' < "$status"
 fi
 
 exec dbus-run-session -- dwl -s '
-	swaybg -m fill -i "$HOME/wallpaper.jpg" &
+	[ -f "$monitors" ] && sh "$monitors"
+	swaybg -m fill -i "$wallpaper" &
 	pipewire & wireplumber & pipewire-pulse &
 	wait
 ' < "$status"
