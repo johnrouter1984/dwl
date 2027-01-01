@@ -227,6 +227,9 @@ there's no image at `~/wallpaper.jpg`.
 All the keybindings are in `config.h`, along with the colours, text size and gaps
 (`gapsin` between windows, `gapsout` at the screen edges, `0` for none).
 
+The launcher's colours are set separately, in `menucmd`. If you change the bar's
+colours, change those to match.
+
 **Super+E** opens Dolphin, which isn't installed by default: `doas apk add dolphin`
 on Alpine, `sudo pacman -S dolphin` on Arch.
 
@@ -251,7 +254,7 @@ use the normal one:
 
 ```c
 static const char *fonts[]                 = {"Gallant Raster Term,monospace:pixelsize=22"};
-static const char *menucmd[] = { "wmenu-run", "-f", "Gallant Raster Term,monospace 12", NULL };
+static const char *menucmd[] = { "wmenu-run", "-f", "Gallant Raster Term,monospace 16.5",
 ```
 
 **foot** needs this, once. New terminals then use it:
@@ -262,8 +265,8 @@ printf '\n[main]\nfont=Gallant Raster Term:pixelsize=22\n' >> ~/.config/foot/foo
 ```
 
 Gallant is drawn on a grid 22 pixels high, so it's sharpest at `pixelsize=22` or
-`44`. The launcher's size is the number at the end of its font, in points: `12` is
-smaller than the bar, and `16.5` matches it.
+`44`. The launcher's size is the number at the end of its font, in points: `16.5`
+is the same size as `pixelsize=22`.
 
 To go back to the normal font, use `monospace:size=12` for the bar and foot, and
 `monospace 12` for the launcher.
