@@ -1,7 +1,120 @@
-# Installing dwl on a fresh Alpine Linux
+# Installing dwl
 
-dwl 0.9 with Hyprland-style keybindings. Needs Alpine **3.24 or newer**, for
-wlroots 0.20.
+dwl 0.9 with Hyprland-style keybindings, a bar with a clock, a wallpaper and
+sound. Follow the part for your system, then read [Using it](#using-it):
+
+- [Arch Linux](#arch-linux)
+- [Alpine Linux](#alpine-linux)
+
+# Arch Linux
+
+Everything comes from Arch's official repositories. Nothing from the AUR is
+needed.
+
+## 1. Install Arch
+
+Boot the Arch ISO and run `archinstall`. In its menu:
+
+- **Profile:** choose `Minimal`.
+- **Network configuration:** choose NetworkManager.
+- **Authentication:** add a user account and make it a superuser (sudo).
+- **Timezone:** choose yours, so the clock is right.
+
+Reboot, remove the USB stick, log in as **your user**, and check that you're
+online with `ping -c 3 archlinux.org`. For Wi-Fi, run `nmtui` first.
+
+If you installed Arch by hand and have no user yet, log in as `root` and run
+this. Replace `YOURNAME`:
+
+```sh
+pacman -S --needed sudo
+useradd -m -G wheel YOURNAME
+passwd YOURNAME
+echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
+chmod 440 /etc/sudoers.d/10-wheel
+```
+
+Then log out, and log in as that user.
+
+## 2. Install the packages
+
+```sh
+sudo pacman -Syu --needed base-devel git github-cli \
+    wlroots0.20 wayland-protocols fcft tllist \
+    foot wmenu swaybg ttf-dejavu mesa polkit \
+    pipewire wireplumber pipewire-pulse brightnessctl playerctl
+sudo usermod -aG video,input "$(whoami)"
+sudo reboot
+```
+
+If pacman asks you to choose between packages, press Enter for the default.
+
+| Packages | What they're for |
+|---|---|
+| `base-devel` `git` `github-cli` | Downloading and building dwl |
+| `wlroots0.20` `wayland-protocols` | dwl itself |
+| `fcft` `tllist` `ttf-dejavu` | The bar and its font |
+| `foot` `wmenu` `swaybg` | Terminal, app launcher, wallpaper |
+| `mesa` `polkit` | Graphics, and access to the screen and keyboard |
+| `pipewire` `wireplumber` `pipewire-pulse` | Sound |
+| `brightnessctl` `playerctl` | Brightness and media keys |
+
+## 3. Build dwl
+
+The repo is private, so sign in to GitHub:
+
+```sh
+gh auth login -h github.com -p https -w
+```
+
+It shows a code. Open <https://github.com/login/device> on your phone or
+another computer and enter it there. Then:
+
+```sh
+gh repo clone johnrouter1984/dwl
+cd dwl
+make
+sudo make install
+```
+
+## 4. Choose a wallpaper
+
+Copy a JPG or PNG to `~/wallpaper.jpg` (that name works for a PNG too):
+
+```sh
+cp /path/to/picture.jpg ~/wallpaper.jpg
+```
+
+## 5. Start it
+
+From the text console, as your user:
+
+```sh
+start-dwl
+```
+
+## 6. Start dwl when you log in
+
+Check that `start-dwl` works by hand first. Then run this once, as your user.
+You still log in on the text console, and dwl starts right after:
+
+```sh
+cat >> ~/.bash_profile <<'END'
+
+# start dwl when logging in on the first console
+if [ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
+	start-dwl
+fi
+END
+```
+
+From then on, type your username and password as usual and dwl opens. Super+M
+takes you back to the text console. If dwl ever fails to start, press
+Ctrl+Alt+F2 to log in without it.
+
+# Alpine Linux
+
+Needs Alpine **3.24 or newer**, for wlroots 0.20.
 
 ## 1. Install Alpine
 
@@ -74,7 +187,25 @@ From the text console, as your user:
 start-dwl
 ```
 
-This starts dwl with the wallpaper, the clock and sound.
+## 6. Start dwl when you log in
+
+Check that `start-dwl` works by hand first. Then run this once, as your user.
+You still log in on the text console, and dwl starts right after:
+
+```sh
+cat >> ~/.profile <<'END'
+# start dwl when logging in on the first console
+if [ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
+	start-dwl
+fi
+END
+```
+
+From then on, type your username and password as usual and dwl opens. Super+M
+takes you back to the text console. If dwl ever fails to start, press
+Ctrl+Alt+F2 to log in without it.
+
+# Using it
 
 You'll see your wallpaper with a bar along the top. If the background is black,
 there's no image at `~/wallpaper.jpg`.
@@ -88,55 +219,37 @@ there's no image at `~/wallpaper.jpg`.
 - **Super+M** quits dwl straight away
 
 All the keybindings are in `config.h`. **Super+E** opens Dolphin, which isn't
-installed by default: `doas apk add dolphin`.
-
-## Start dwl automatically
-
-Do this once `start-dwl` works by hand. Run it once, as your user. dwl then
-starts whenever you log in on the first console:
-
-```sh
-cat >> ~/.profile <<'END'
-# start dwl when logging in on the first console
-if [ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
-	start-dwl
-fi
-END
-```
-
-Optional: skip the login too, so the computer boots straight into dwl. Anyone
-who turns it on gets into your account without a password:
-
-```sh
-printf '#!/bin/sh\nexec login -f %s\n' "$(whoami)" > autologin.tmp
-doas install -m 755 autologin.tmp /usr/local/bin/autologin
-rm autologin.tmp
-doas cp /etc/inittab /etc/inittab.backup
-doas sed -i 's|^tty1::.*|tty1::respawn:/sbin/getty -n -l /usr/local/bin/autologin 38400 tty1|' /etc/inittab
-```
-
-Reboot to try it. To undo the automatic login, run
-`doas cp /etc/inittab.backup /etc/inittab` and reboot. If dwl ever fails to
-start, press Ctrl+Alt+F2 for a normal login.
+installed by default: `doas apk add dolphin` on Alpine, `sudo pacman -S dolphin`
+on Arch.
 
 ## Changing or updating it
 
-After editing `config.h` or `start-dwl` (the clock and wallpaper), or after `git pull`, run this in the `dwl` folder,
-then quit and start dwl again:
+After editing `config.h` or `start-dwl` (the clock and wallpaper), run this in
+the `dwl` folder. To get the newest version from GitHub, run `git pull` first.
+On Alpine, use `doas` in place of `sudo`:
 
 ```sh
-make && doas make install
+make clean
+make && sudo make install
 ```
+
+Then quit dwl and start it again.
 
 ## If the clock is wrong
 
-Set your time zone with `doas setup-timezone`, then restart dwl.
+Set your time zone, then restart dwl:
+
+- **Arch:** `sudo timedatectl set-timezone Region/City`, such as
+  `Europe/London`. `timedatectl list-timezones` shows them all.
+- **Alpine:** `doas setup-timezone`
 
 ## If it doesn't start
 
-- **`XDG_RUNTIME_DIR must be set`**: check that `util-linux-login` is installed,
-  then reboot and log in again.
-- **`wlroots-0.20` not found when building**: your Alpine is older than 3.24.
-  Check with `cat /etc/alpine-release`.
+- **`XDG_RUNTIME_DIR must be set`**: log in as your user on the text console,
+  not with `su`. On Alpine, also check that `util-linux-login` is installed,
+  then reboot.
+- **`wlroots-0.20` or `tllist` not found when building**: a package is missing,
+  so run the install step for your system again. On Alpine, check that
+  `cat /etc/alpine-release` shows 3.24 or newer.
 - **No usable graphics (some virtual machines)**: try
   `WLR_RENDERER=pixman start-dwl`.

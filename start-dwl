@@ -8,6 +8,15 @@ while kill -0 $$ 2>/dev/null && date '+%-I:%M %p'; do
 	sleep 5
 done > "$status" &
 
+if [ -d /run/systemd/system ]; then
+	# systemd (Arch) already runs a session bus and starts sound itself
+	exec dwl -s '
+		systemctl --user import-environment WAYLAND_DISPLAY
+		swaybg -m fill -i "$HOME/wallpaper.jpg" &
+		wait
+	' < "$status"
+fi
+
 exec dbus-run-session -- dwl -s '
 	swaybg -m fill -i "$HOME/wallpaper.jpg" &
 	pipewire & wireplumber & pipewire-pulse &
