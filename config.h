@@ -127,7 +127,7 @@ static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TA
 
 /* commands */
 static const char *termcmd[] = { "foot", NULL };
-static const char *menucmd[] = { "wmenu-run", NULL };
+static const char *menucmd[] = { "wmenu-run", "-f", "Gallant Raster Term,monospace 12", NULL };
 static const char *filecmd[] = { "dolphin", NULL }; /* Hyprland's default, change to taste */
 
 /* Focus the nearest visible window in a direction (enum wlr_direction) */

@@ -246,10 +246,12 @@ fc-cache -f
 `fc-match "Gallant Raster Term"` should now print `gallant.ttf`.
 
 **dwl** is already set to use it, in `config.h`. Quit dwl and start it again to
-see it in the bar. Until the font is installed, the bar uses the normal one:
+see it in the bar and the launcher (Super+R). Until the font is installed, they
+use the normal one:
 
 ```c
 static const char *fonts[]                 = {"Gallant Raster Term,monospace:pixelsize=22"};
+static const char *menucmd[] = { "wmenu-run", "-f", "Gallant Raster Term,monospace 12", NULL };
 ```
 
 **foot** needs this, once. New terminals then use it:
@@ -260,7 +262,11 @@ printf '\n[main]\nfont=Gallant Raster Term:pixelsize=22\n' >> ~/.config/foot/foo
 ```
 
 Gallant is drawn on a grid 22 pixels high, so it's sharpest at `pixelsize=22` or
-`44`. To go back to the normal font, use `monospace:size=12` in both places.
+`44`. The launcher's size is the number at the end of its font, in points: `12` is
+smaller than the bar, and `16.5` matches it.
+
+To go back to the normal font, use `monospace:size=12` for the bar and foot, and
+`monospace 12` for the launcher.
 
 ## Changing or updating it
 
