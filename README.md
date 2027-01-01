@@ -1,6 +1,6 @@
 # Installing dwl on Arch Linux
 
-dwl 0.9 with Hyprland-style keybindings, a bar with the date and time, a wallpaper
+[dwl](https://codeberg.org/dwl/dwl) 0.9 with Hyprland-style keybindings, a bar with the date and time, a wallpaper
 and sound. Follow the steps in order, then read [Using it](#using-it).
 
 Everything comes from Arch's official repositories. Nothing from the AUR is
@@ -34,7 +34,7 @@ Then log out, and log in as that user.
 ## 2. Install the packages
 
 ```sh
-sudo pacman -Syu --needed base-devel git github-cli \
+sudo pacman -Syu --needed base-devel git \
     wlroots0.20 wayland-protocols fcft tllist \
     foot wmenu swaybg ttf-dejavu mesa polkit \
     pipewire wireplumber pipewire-pulse brightnessctl playerctl \
@@ -47,7 +47,7 @@ If pacman asks you to choose between packages, press Enter for the default.
 
 | Packages | What they're for |
 |---|---|
-| `base-devel` `git` `github-cli` | Downloading and building dwl |
+| `base-devel` `git` | Downloading and building dwl |
 | `wlroots0.20` `wayland-protocols` | dwl itself |
 | `fcft` `tllist` `ttf-dejavu` | The bar and its font |
 | `foot` `wmenu` `swaybg` | Terminal, app launcher, wallpaper |
@@ -58,17 +58,8 @@ If pacman asks you to choose between packages, press Enter for the default.
 
 ## 3. Build dwl
 
-The repo is private, so sign in to GitHub:
-
 ```sh
-gh auth login -h github.com -p https -w
-```
-
-It shows a code. Open <https://github.com/login/device> on your phone or
-another computer and enter it there. Then:
-
-```sh
-gh repo clone johnrouter1984/dwl
+git clone https://github.com/johnrouter1984/dwl.git
 cd dwl
 make
 sudo make install
