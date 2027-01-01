@@ -355,6 +355,7 @@ static void fullscreennotify(struct wl_listener *listener, void *data);
 static struct wlr_box gaparea(Monitor *m);
 static void gpureset(struct wl_listener *listener, void *data);
 static void handlesig(int signo);
+static void holdcursor(double *dx, double *dy);
 static void incnmaster(const Arg *arg);
 static void inputdevice(struct wl_listener *listener, void *data);
 static const Key *keybinding(uint32_t mods, xkb_keysym_t sym);
@@ -1514,7 +1515,8 @@ cursorconstrain(struct wlr_pointer_constraint_v1 *constraint)
 		wlr_pointer_constraint_v1_send_deactivated(active_constraint);
 
 	active_constraint = constraint;
-	wlr_pointer_constraint_v1_send_activated(constraint);
+	if (constraint)
+		wlr_pointer_constraint_v1_send_activated(constraint);
 }
 
 void
@@ -1988,6 +1990,36 @@ handlesig(int signo)
 }
 
 void
+holdcursor(double *dx, double *dy)
+{
+	/* Keep the cursor on the monitor of a fullscreen X11 game while the game
+	 * is focused, as not all of them do so themselves. Holding MODKEY or
+	 * focusing something else with the keyboard lets it leave. */
+#ifdef XWAYLAND
+	Client *c = focused_client;
+	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
+	struct wlr_box m;
+	double x = cursor->x + *dx, y = cursor->y + *dy;
+
+	if (locked || !c || c->type != X11 || !c->isfullscreen || !c->mon
+			|| c->mon != selmon || !VISIBLEON(c, c->mon)
+			|| client_surface(c) != seat->keyboard_state.focused_surface
+			|| !strcasecmp(client_get_appid(c), "steam")
+			|| (keyboard && wlr_keyboard_get_modifiers(keyboard) & MODKEY))
+		return;
+
+	m = c->mon->m;
+	if (!wlr_box_contains_point(&m, cursor->x, cursor->y)) {
+		/* It was elsewhere when the game started */
+		x = m.x + m.width / 2.0;
+		y = m.y + m.height / 2.0;
+	}
+	*dx = MIN(MAX(x, m.x), m.x + m.width - 1) - cursor->x;
+	*dy = MIN(MAX(y, m.y), m.y + m.height - 1) - cursor->y;
+#endif
+}
+
+void
 incnmaster(const Arg *arg)
 {
 	/* Move a window to the left column (arg > 0) or the right one. Neither
@@ -2366,8 +2398,17 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 				relative_pointer_mgr, seat, (uint64_t)time * 1000,
 				dx, dy, dx_unaccel, dy_unaccel);
 
-		wl_list_for_each(constraint, &pointer_constraints->constraints, link)
-			cursorconstrain(constraint);
+		/* Only the window that is in use can hold the cursor */
+		constraint = seat->pointer_state.focused_surface
+				? wlr_pointer_constraints_v1_constraint_for_surface(pointer_constraints,
+					seat->pointer_state.focused_surface, seat) : NULL;
+		if (constraint) {
+			toplevel_from_wlr_surface(constraint->surface, &w, NULL);
+			if (w && !client_is_unmanaged(w)
+					&& client_surface(w) != seat->keyboard_state.focused_surface)
+				constraint = NULL;
+		}
+		cursorconstrain(constraint);
 
 		if (active_constraint && cursor_mode != CurResize && cursor_mode != CurMove) {
 			toplevel_from_wlr_surface(active_constraint->surface, &c, NULL);
@@ -2385,6 +2426,8 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 			}
 		}
 
+		if (cursor_mode != CurResize && cursor_mode != CurMove && !seat->drag)
+			holdcursor(&dx, &dy);
 		wlr_cursor_move(cursor, device, dx, dy);
 		wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 

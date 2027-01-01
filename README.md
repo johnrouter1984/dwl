@@ -343,6 +343,8 @@ exist, the one in `Pictures` is used.
   of the screen to share that half with the window there
 - **Super+right-click drag** resizes a window. Tiled windows stay tiled, and the
   ones beside them make room
+- **Super+Shift+F** makes a window fullscreen. The mouse stays inside fullscreen
+  games: hold Super to move it to another monitor
 - **Super+V** makes a window float, or tiles it again
 - **Super+M** quits dwl straight away
 
