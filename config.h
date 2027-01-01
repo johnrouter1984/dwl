@@ -134,6 +134,9 @@ static const char *menucmd[] = { "wmenu-run", "-f", "Gallant Raster Term,monospa
 	"-S", "3b3424", "-s", "eeeeee",   /* selected item */
 	NULL };
 static const char *filecmd[] = { "dolphin", NULL }; /* Hyprland's default, change to taste */
+static const char *thunarcmd[] = { "thunar", NULL };
+static const char *firefoxcmd[] = { "firefox", NULL };
+static const char *steamcmd[] = { "steam", NULL };
 
 /* Focus the nearest visible window in a direction (enum wlr_direction) */
 static void
@@ -243,13 +246,16 @@ static const Key keys[] = {
 	{ MODKEY,                    XKB_KEY_c,           killclient,       {0} },
 	{ MODKEY,                    XKB_KEY_m,           quit,             {0} },
 	{ MODKEY,                    XKB_KEY_e,           spawn,            {.v = filecmd} },
+	{ MODKEY,                    XKB_KEY_d,           spawn,            {.v = thunarcmd} },
+	{ MODKEY,                    XKB_KEY_b,           spawn,            {.v = firefoxcmd} },
+	{ MODKEY,                    XKB_KEY_s,           spawn,            {.v = steamcmd} },
 	{ MODKEY,                    XKB_KEY_v,           togglefloating,   {0} },
 	{ MODKEY,                    XKB_KEY_a,           spawn,            {.v = menucmd} },
 	{ MODKEY,                    XKB_KEY_Left,        focusdir,         {.i = WLR_DIRECTION_LEFT} },
 	{ MODKEY,                    XKB_KEY_Right,       focusdir,         {.i = WLR_DIRECTION_RIGHT} },
 	{ MODKEY,                    XKB_KEY_Up,          focusdir,         {.i = WLR_DIRECTION_UP} },
 	{ MODKEY,                    XKB_KEY_Down,        focusdir,         {.i = WLR_DIRECTION_DOWN} },
-	{ MODKEY,                    XKB_KEY_s,           togglespecial,    {0} },
+	{ MODKEY|WLR_MODIFIER_CTRL,  XKB_KEY_s,           togglespecial,    {0} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_s,           tag,              {.ui = SPECIAL} },
 	TAGKEYS(                     XKB_KEY_1,           0),
 	TAGKEYS(                     XKB_KEY_2,           1),
@@ -275,13 +281,12 @@ static const Key keys[] = {
 	{ 0, XKB_KEY_XF86AudioPrev,         spawn, SHCMD("playerctl previous") },
 
 	/* --- dwl extras Hyprland has no default for --- */
-	{ MODKEY,                    XKB_KEY_b,           togglebar,        {0} },
 	{ MODKEY,                    XKB_KEY_j,           focusstack,       {.i = +1} },
 	{ MODKEY,                    XKB_KEY_k,           focusstack,       {.i = -1} },
 	{ MODKEY,                    XKB_KEY_h,           setmfact,         {.f = -0.05f} },
 	{ MODKEY,                    XKB_KEY_l,           setmfact,         {.f = +0.05f} },
 	{ MODKEY,                    XKB_KEY_i,           incnmaster,       {.i = +1} },
-	{ MODKEY,                    XKB_KEY_d,           incnmaster,       {.i = -1} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_i,           incnmaster,       {.i = -1} },
 	{ MODKEY,                    XKB_KEY_Return,      zoom,             {0} },
 	{ MODKEY,                    XKB_KEY_Tab,         view,             {0} },
 	{ MODKEY,                    XKB_KEY_t,           setlayout,        {.v = &layouts[0]} },

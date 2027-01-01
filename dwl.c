@@ -403,7 +403,6 @@ static void tilecolumns(Monitor *m);
 static void tilekeep(Monitor *m);
 static void tileresize(void);
 static void tileresizestart(void);
-static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void toggletag(const Arg *arg);
@@ -3465,17 +3464,6 @@ tileresizestart(void)
 	wlr_cursor_set_xcursor(cursor, cursor_mgr, !vert ? "ew-resize"
 			: !grabcol ? "ns-resize"
 			: grabbottom == grabc->left ? "nwse-resize" : "nesw-resize");
-}
-
-void
-togglebar(const Arg *arg)
-{
-	if (!selmon)
-		return;
-	selmon->showbar = !selmon->showbar;
-	wlr_scene_node_set_enabled(&selmon->scene_buffer->node, selmon->showbar);
-	arrangelayers(selmon);
-	drawbars();
 }
 
 void

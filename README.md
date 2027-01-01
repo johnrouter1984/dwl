@@ -334,7 +334,11 @@ exist, the one in `Pictures` is used.
 - **Super+Q** opens a terminal (Super+Shift+Enter does too)
 - **Super+A** opens the app launcher
 - **Super+C** closes a window
-- **Super+B** hides or shows the bar
+- **Super+D** opens Thunar, **Super+B** Firefox and **Super+S** Steam, if they're
+  installed
+- **Super+Shift+S** sends a window to the hidden workspace (`S` in the bar), and
+  **Super+Ctrl+S** shows or hides that workspace
+- **Super+I** moves a window to the left half, and **Super+Shift+I** to the right
 - **Super+drag** moves a window to another spot in the tiling. Drop it on a half
   of the screen to share that half with the window there
 - **Super+right-click drag** resizes a window. Tiled windows stay tiled, and the
