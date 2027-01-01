@@ -10,6 +10,7 @@
 #include <math.h>
 #include <libdrm/drm_fourcc.h>
 #include <signal.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/wait.h>
@@ -174,6 +175,7 @@ typedef struct {
 	unsigned int bw;
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen;
+	int wasfullscreen; /* has been fullscreen since it was mapped */
 } Client;
 
 typedef struct {
@@ -528,6 +530,7 @@ static struct wl_listener new_foreign_toplevel_capture_request = {.notify = capt
 static void activatex11(struct wl_listener *listener, void *data);
 static void associatex11(struct wl_listener *listener, void *data);
 static void configurex11(struct wl_listener *listener, void *data);
+static int fillsmonx11(Client *c, int width, int height);
 static void createnotifyx11(struct wl_listener *listener, void *data);
 static void dissociatex11(struct wl_listener *listener, void *data);
 static void setgeometryx11(struct wl_listener *listener, void *data);
@@ -557,6 +560,10 @@ applybounds(Client *c, struct wlr_box *bbox)
 	if (!c->isfullscreen) {
 		struct wlr_box min = {0}, max = {0};
 		client_get_size_hints(c, &max, &min);
+		/* Tiled windows have to fit in their tile. If they don't want to be
+		 * that small, the part that is outside of it isn't shown. */
+		if (!c->isfloating && c->mon->lt[c->mon->sellt]->arrange)
+			min.width = min.height = 0;
 		c->geom.width = MAX(min.width + 2 * (int)c->bw, c->geom.width);
 		c->geom.height = MAX(min.height + 2 * (int)c->bw, c->geom.height);
 		/* Some clients set their max size to INT_MAX, which does not violate the
@@ -2213,7 +2220,8 @@ mapnotify(struct wl_listener *listener, void *data)
 			focusclient(c, 1);
 			exclusive_focus = c;
 		}
-		goto unset_fullscreen;
+		/* These are shown above fullscreen windows, which can stay so */
+		return;
 	}
 
 	for (i = 0; i < 4; i++) {
@@ -2244,6 +2252,15 @@ mapnotify(struct wl_listener *listener, void *data)
 #endif
 
 
+	/* Windows can ask to be fullscreen before they are mapped, as games do */
+	c->wasfullscreen = 0;
+	c->isfullscreen = client_wants_fullscreen(c);
+#ifdef XWAYLAND
+	if (c->type == X11 && fillsmonx11(c, c->geom.width - 2 * c->bw,
+			c->geom.height - 2 * c->bw))
+		c->isfullscreen = 1;
+#endif
+
 	/* Set initial monitor, tags, floating status, and focus:
 	 * we always consider floating, clients that have parent and thus
 	 * we set the same tags and monitor as its parent.
@@ -2256,7 +2273,6 @@ mapnotify(struct wl_listener *listener, void *data)
 	}
 	drawbars();
 
-unset_fullscreen:
 	m = c->mon ? c->mon : xytomon(c->geom.x, c->geom.y);
 	wl_list_for_each(w, &clients, link) {
 		if (w != c && w != p && w->isfullscreen && m == w->mon && (w->tags & c->tags))
@@ -2801,6 +2817,7 @@ setfullscreen(Client *c, int fullscreen)
 	c->isfullscreen = fullscreen;
 	if (!c->mon || !client_surface(c)->mapped)
 		return;
+	c->wasfullscreen |= fullscreen;
 	c->bw = fullscreen ? 0 : borderpx;
 	client_set_fullscreen(c, fullscreen);
 	wlr_scene_node_reparent(&c->scene->node, layers[c->isfullscreen
@@ -3942,6 +3959,16 @@ configurex11(struct wl_listener *listener, void *data)
 				event->x, event->y, event->width, event->height);
 		return;
 	}
+	if (!c->isfullscreen && fillsmonx11(c, event->width, event->height)) {
+		setfullscreen(c, 1);
+		return;
+	}
+	if (c->isfullscreen) {
+		/* Games may ask for another size, but have to fill the monitor */
+		wlr_xwayland_surface_configure(c->surface.xwayland,
+				c->mon->m.x, c->mon->m.y, c->mon->m.width, c->mon->m.height);
+		return;
+	}
 	if ((c->isfloating && c != grabc) || !c->mon->lt[c->mon->sellt]->arrange) {
 		resize(c, (struct wlr_box){.x = event->x - c->bw,
 				.y = event->y - c->bw, .width = event->width + c->bw * 2,
@@ -3981,6 +4008,22 @@ dissociatex11(struct wl_listener *listener, void *data)
 	Client *c = wl_container_of(listener, c, dissociate);
 	wl_list_remove(&c->map.link);
 	wl_list_remove(&c->unmap.link);
+}
+
+int
+fillsmonx11(Client *c, int width, int height)
+{
+	/* Some games don't ask to be fullscreen, and just make a window exactly as
+	 * big as the monitor. Steam's own window can be that big too. */
+	Monitor *m;
+	const char *class = c->surface.xwayland->class;
+
+	if (c->wasfullscreen || (class && !strcasecmp(class, "steam")))
+		return 0;
+	wl_list_for_each(m, &mons, link)
+		if (m->m.width == width && m->m.height == height)
+			return 1;
+	return 0;
 }
 
 void
