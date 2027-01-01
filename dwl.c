@@ -345,6 +345,7 @@ static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
 static Client *focustop(Monitor *m);
 static void fullscreennotify(struct wl_listener *listener, void *data);
+static struct wlr_box gaparea(Monitor *m);
 static void gpureset(struct wl_listener *listener, void *data);
 static void handlesig(int signo);
 static void incnmaster(const Arg *arg);
@@ -1771,24 +1772,27 @@ droptile(Client *c)
 	Monitor *m = c->mon;
 	Client *t;
 	struct wl_list *pos;
-	int n = 1, i = 0, nmaster, mw, y, slot;
+	struct wlr_box a;
+	int n = 1, i = 0, nmaster, mw, y, slot, gap = gapsin;
 
 	if (m && VISIBLEON(c, m) && m->lt[m->sellt]->arrange == tile && m->w.height > 0) {
+		a = gaparea(m);
 		wl_list_for_each(t, &clients, link)
 			if (t != c && VISIBLEON(t, m) && !t->isfloating && !t->isfullscreen)
 				n++;
 
-		/* This has to match the geometry used in tile() */
+		/* This has to match the geometry used in tile(). Gaps are split
+		 * down the middle between the windows beside them. */
 		nmaster = MIN(n, m->nmaster);
 		if (n > m->nmaster)
-			mw = m->nmaster ? (int)roundf(m->w.width * m->mfact) : 0;
+			mw = m->nmaster ? (int)roundf((a.width - gap) * m->mfact) : 0;
 		else
 			mw = m->w.width;
-		y = MIN(MAX((int)cursor->y - m->w.y, 0), m->w.height - 1);
-		if (cursor->x < m->w.x + mw)
-			slot = y * nmaster / m->w.height;
+		y = MIN(MAX((int)cursor->y - a.y, 0), a.height - 1) + gap / 2;
+		if (mw && cursor->x < a.x + mw + gap / 2)
+			slot = y * nmaster / (a.height + gap);
 		else
-			slot = nmaster + y * (n - nmaster) / m->w.height;
+			slot = nmaster + y * (n - nmaster) / (a.height + gap);
 
 		/* Put it before the client that is now in that slot, or last */
 		wl_list_remove(&c->link);
@@ -1945,6 +1949,22 @@ fullscreennotify(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, fullscreen);
 	setfullscreen(c, client_wants_fullscreen(c));
+}
+
+struct wlr_box
+gaparea(Monitor *m)
+{
+	/* The part of the window area that is left inside the outer gaps */
+	struct wlr_box a = m->w;
+	int gap = gapsout;
+
+	if (a.width > 2 * gap && a.height > 2 * gap) {
+		a.x += gap;
+		a.y += gap;
+		a.width -= 2 * gap;
+		a.height -= 2 * gap;
+	}
+	return a;
 }
 
 void
@@ -2271,7 +2291,7 @@ monocle(Monitor *m)
 	wl_list_for_each(c, &clients, link) {
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
 			continue;
-		resize(c, m->w, 0);
+		resize(c, gaparea(m), 0);
 		n++;
 	}
 	if (n)
@@ -3186,8 +3206,8 @@ tagmon(const Arg *arg)
 void
 tile(Monitor *m)
 {
-	unsigned int mw, my, ty;
-	int i, n = 0;
+	int mw, my, ty, sx, r, i, n = 0, gap = gapsin;
+	struct wlr_box a = gaparea(m);
 	Client *c;
 
 	wl_list_for_each(c, &clients, link)
@@ -3197,21 +3217,25 @@ tile(Monitor *m)
 		return;
 
 	if (n > m->nmaster)
-		mw = m->nmaster ? (int)roundf(m->w.width * m->mfact) : 0;
+		mw = m->nmaster ? (int)roundf((a.width - gap) * m->mfact) : 0;
 	else
-		mw = m->w.width;
+		mw = a.width;
+	sx = mw ? mw + gap : 0; /* where the stack starts */
 	i = my = ty = 0;
 	wl_list_for_each(c, &clients, link) {
 		if (!VISIBLEON(c, m) || c->isfloating || c->isfullscreen)
 			continue;
 		if (i < m->nmaster) {
-			resize(c, (struct wlr_box){.x = m->w.x, .y = m->w.y + my, .width = mw,
-				.height = (m->w.height - my) / (MIN(n, m->nmaster) - i)}, 0);
-			my += c->geom.height;
+			r = MIN(n, m->nmaster) - i;
+			resize(c, (struct wlr_box){.x = a.x, .y = a.y + my, .width = mw,
+				.height = (a.height - my - gap * (r - 1)) / r}, 0);
+			my += c->geom.height + gap;
 		} else {
-			resize(c, (struct wlr_box){.x = m->w.x + mw, .y = m->w.y + ty,
-				.width = m->w.width - mw, .height = (m->w.height - ty) / (n - i)}, 0);
-			ty += c->geom.height;
+			r = n - i;
+			resize(c, (struct wlr_box){.x = a.x + sx, .y = a.y + ty,
+				.width = a.width - sx,
+				.height = (a.height - ty - gap * (r - 1)) / r}, 0);
+			ty += c->geom.height + gap;
 		}
 		i++;
 	}

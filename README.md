@@ -218,7 +218,8 @@ there's no image at `~/wallpaper.jpg`.
 - **Super+V** makes a window float, or tiles it again
 - **Super+M** quits dwl straight away
 
-All the keybindings are in `config.h`. **Super+E** opens Dolphin, which isn't
+All the keybindings are in `config.h`, along with the colours, text size and gaps
+(`gapsin` between windows, `gapsout` at the screen edges, `0` for none). **Super+E** opens Dolphin, which isn't
 installed by default: `doas apk add dolphin` on Alpine, `sudo pacman -S dolphin`
 on Arch.
 
