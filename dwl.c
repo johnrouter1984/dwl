@@ -98,7 +98,7 @@ enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
 enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrUnmanaged, LyrOverlay,
 	LyrIMPopup, LyrBlock, NUM_LAYERS }; /* scene layers */
-enum { NewCursor = 1, NewTop }; /* where to tile a window */
+enum { NewFocus = 1, NewTop }; /* where to tile a window */
 enum { AxisUp, AxisRight, AxisDown, AxisLeft };
 enum { ClkTagBar, ClkLtSymbol, ClkStatus, ClkTitle, ClkClient, ClkRoot }; /* clicks */
 
@@ -141,7 +141,7 @@ typedef struct {
 	float cfact; /* share of the height of its column when tiled */
 	int left; /* tiled in the left column, not the right one */
 	int keepleft; /* left, without the changes made to fill an empty column */
-	int newtile; /* tile() has yet to place it: NewCursor or NewTop */
+	int newtile; /* tile() has yet to place it: NewFocus or NewTop */
 	union {
 		struct wlr_xdg_surface *xdg;
 		struct wlr_xwayland_surface *xwayland;
@@ -585,12 +585,7 @@ applyrules(Client *c)
 	uint32_t newtags = 0;
 	int i;
 	const Rule *r;
-	Monitor *mon, *m;
-
-	/* Open it on the monitor that the cursor is on */
-	if ((m = xytomon(cursor->x, cursor->y)))
-		selmon = m;
-	mon = selmon;
+	Monitor *mon = selmon, *m;
 
 	appid = client_get_appid(c);
 	title = client_get_title(c);
@@ -2235,7 +2230,7 @@ mapnotify(struct wl_listener *listener, void *data)
 	wl_list_insert(&clients, &c->link);
 	wl_list_insert(&fstack, &c->flink);
 	c->cfact = 1;
-	c->newtile = NewCursor;
+	c->newtile = NewFocus;
 
 	c->foreign_toplevel_handle = wlr_ext_foreign_toplevel_handle_v1_create(
 			foreign_toplevel_list, &foreign_toplevel_state);
@@ -3266,7 +3261,8 @@ void
 tilecolumns(Monitor *m)
 {
 	/* Pick the column of each tiled window, and place new ones */
-	Client *c, *t, *last;
+	Client *c, *t, *last, *focus;
+	int n;
 
 	tilebalance(m);
 	for (;;) {
@@ -3279,10 +3275,26 @@ tilecolumns(Monitor *m)
 			return;
 
 		tilekeep(m);
-		if (c->newtile == NewCursor && xytomon(cursor->x, cursor->y) == m) {
-			tileplace(c);
-			tilebalance(m);
-			continue;
+		if (c->newtile == NewFocus) {
+			n = 0;
+			focus = NULL;
+			wl_list_for_each(t, &fstack, flink)
+				if (TILEDON(t, m) && !t->newtile && !n++)
+					focus = t;
+			if (n > 1) {
+				/* Put it below the focused window */
+				c->keepleft = focus->left;
+				c->newtile = 0;
+				wl_list_remove(&c->link);
+				wl_list_insert(&focus->link, &c->link);
+				tilebalance(m);
+				continue;
+			} else if (n == 1 && xytomon(cursor->x, cursor->y) == m) {
+				/* Put it on the side that the cursor is on */
+				tileplace(c);
+				tilebalance(m);
+				continue;
+			}
 		}
 
 		/* Put it at the top left. The lowest window there makes room, at

@@ -346,8 +346,9 @@ exist, the one in `Pictures` is used.
 - **Super+V** makes a window float, or tiles it again
 - **Super+M** quits dwl straight away
 
-New windows open where the mouse is, sharing that half of the screen with any
-window there. Two windows are always side by side.
+New windows open on the focused monitor, below the focused window. Two windows are
+always side by side: the second one opens on the side the mouse is on, or on the
+left if the mouse is on another monitor.
 
 All the keybindings are in `config.h`, along with the colours, text size and gaps
 (`gapsin` between windows, `gapsout` at the screen edges, `0` for none).
