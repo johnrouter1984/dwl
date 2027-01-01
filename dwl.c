@@ -2366,10 +2366,12 @@ mapnotify(struct wl_listener *listener, void *data)
 	 * we always consider floating, clients that have parent and thus
 	 * we set the same tags and monitor as its parent.
 	 * If there is no parent, apply rules */
-	if ((p = client_get_parent(c))) {
+	if ((p = client_get_parent(c)))
 		c->isfloating = 1;
+	if (p && p->mon) {
 		setmon(c, p->mon, p->tags);
 	} else {
+		/* The parent can be a popup, which isn't on any monitor */
 		applyrules(c);
 	}
 	drawbars();
