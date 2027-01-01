@@ -1,6 +1,18 @@
 #!/bin/sh
 # Start dwl with a clock in the bar, a wallpaper and sound.
 
+# Fedora's text login runs inside kmscon, which holds the graphics card. Start
+# again through its helper, which makes it let go until dwl exits.
+case "$(tty)" in
+/dev/pts/*)
+	if [ -z "$WAYLAND_DISPLAY$DISPLAY$dwl_kmscon" ] && [ -n "$XDG_VTNR" ] &&
+			command -v kmscon-launch-gui >/dev/null; then
+		export dwl_kmscon=1
+		exec kmscon-launch-gui "$0"
+	fi
+	;;
+esac
+
 # Use the first of these that exists
 for wallpaper in "$HOME/Pictures/wallpaper.jpg" "$HOME/wallpaper.jpg"; do
 	[ -f "$wallpaper" ] && break

@@ -175,13 +175,14 @@ on until this works.
 ## 5. Start dwl when you log in
 
 Run this once, as your user. You log in on the text console, and dwl starts right
-after:
+after. This is for zsh. If `echo $SHELL` says bash, use `~/.bash_profile` in place
+of `~/.zprofile`:
 
 ```sh
-cat >> ~/.bash_profile <<'END'
+cat >> ~/.zprofile <<'END'
 
 # start dwl when logging in on the first console
-if [ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
+if [ "$XDG_VTNR" = 1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
 	start-dwl
 fi
 END
@@ -190,11 +191,10 @@ END
 ## 6. Remove Hyprland and SDDM
 
 Do this from that text console (**Ctrl+Alt+F3**), not from inside Hyprland. First
-turn on the text login for the first console, which Fedora leaves off, and turn
-off SDDM:
+make sure the first console has a text login, and turn off SDDM:
 
 ```sh
-sudo systemctl enable getty@tty1
+systemctl is-enabled kmsconvt@tty1 || sudo systemctl enable getty@tty1
 sudo systemctl disable sddm
 sudo systemctl set-default multi-user.target
 ```
@@ -451,5 +451,8 @@ Set your time zone, then restart dwl:
 - **`wlroots-0.20` or `tllist` not found when building**: a package is missing,
   so run the install step for your system again. On Alpine, check that
   `cat /etc/alpine-release` shows 3.24 or newer.
+- **`Device or resource busy` and `Found 0 GPUs`**: something else is using the
+  graphics card. On Fedora that's usually the text login itself, `kmscon`, and
+  `start-dwl` handles it. Update dwl, or run `kmscon-launch-gui start-dwl`.
 - **No usable graphics (some virtual machines)**: try
   `WLR_RENDERER=pixman start-dwl`.
