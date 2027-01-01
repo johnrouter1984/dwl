@@ -18,7 +18,7 @@ static const float rootcolor[]             = COLOR(0x000000ff);
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border    */
-	[SchemeNorm] = { 0xbbbbbbff, 0x42361eff, 0x302716ff },
+	[SchemeNorm] = { 0xbbbbbbff, 0x030200ff, 0x302716ff },
 	[SchemeSel]  = { 0xeeeeeeff, 0x6c5e41ff, 0x867756ff },
 	[SchemeUrg]  = { 0,          0,          0x9f8d69ff },
 };
@@ -129,7 +129,7 @@ static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TA
 static const char *termcmd[] = { "foot", NULL };
 /* launcher: same font size (in points) and colours as the bar */
 static const char *menucmd[] = { "wmenu-run", "-f", "Gallant Raster Term,monospace 16.5",
-	"-N", "42361e", "-n", "bbbbbb",   /* background and text */
+	"-N", "030200", "-n", "bbbbbb",   /* background and text */
 	"-M", "6c5e41", "-m", "eeeeee",   /* prompt */
 	"-S", "6c5e41", "-s", "eeeeee",   /* selected item */
 	NULL };
