@@ -19,7 +19,7 @@ static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You ca
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border    */
 	[SchemeNorm] = { 0xbbbbbbff, 0x030200ff, 0x302716ff },
-	[SchemeSel]  = { 0xeeeeeeff, 0x6c5e41ff, 0x867756ff },
+	[SchemeSel]  = { 0xeeeeeeff, 0x3b3424ff, 0x867756ff },
 	[SchemeUrg]  = { 0,          0,          0x9f8d69ff },
 };
 
@@ -130,8 +130,8 @@ static const char *termcmd[] = { "foot", NULL };
 /* launcher: same font size (in points) and colours as the bar */
 static const char *menucmd[] = { "wmenu-run", "-f", "Gallant Raster Term,monospace 16.5",
 	"-N", "030200", "-n", "bbbbbb",   /* background and text */
-	"-M", "6c5e41", "-m", "eeeeee",   /* prompt */
-	"-S", "6c5e41", "-s", "eeeeee",   /* selected item */
+	"-M", "3b3424", "-m", "eeeeee",   /* prompt */
+	"-S", "3b3424", "-s", "eeeeee",   /* selected item */
 	NULL };
 static const char *filecmd[] = { "dolphin", NULL }; /* Hyprland's default, change to taste */
 
