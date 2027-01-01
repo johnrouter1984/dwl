@@ -83,6 +83,8 @@ there's no image at `~/wallpaper.jpg`.
 - **Super+R** opens the app launcher
 - **Super+C** closes a window
 - **Super+B** hides or shows the bar
+- **Super+drag** moves a window to another spot in the tiling
+- **Super+V** makes a window float, or tiles it again
 - **Super+M** quits dwl straight away
 
 All the keybindings are in `config.h`. **Super+E** opens Dolphin, which isn't

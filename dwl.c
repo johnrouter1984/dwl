@@ -339,6 +339,7 @@ static void destroykeyboardgroup(struct wl_listener *listener, void *data);
 static Monitor *dirtomon(enum wlr_direction dir);
 static void drawbar(Monitor *m);
 static void drawbars(void);
+static void droptile(Client *c);
 static void focusclient(Client *c, int lift);
 static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
@@ -462,6 +463,7 @@ static KeyboardGroup *kb_group;
 static unsigned int cursor_mode;
 static Client *grabc;
 static int grabcx, grabcy; /* client-relative */
+static int grabtiled; /* grabc was tiled before being moved */
 
 static struct wlr_output_layout *output_layout;
 static struct wlr_box sgeom;
@@ -893,6 +895,10 @@ buttonpress(struct wl_listener *listener, void *data)
 			/* Drop the window off on its new monitor */
 			selmon = xytomon(cursor->x, cursor->y);
 			setmon(grabc, selmon, 0);
+			/* Windows that were tiled go back to being tiled */
+			if (grabtiled)
+				droptile(grabc);
+			grabtiled = 0;
 			grabc = NULL;
 			return;
 		}
@@ -1759,6 +1765,48 @@ drawbars(void)
 }
 
 void
+droptile(Client *c)
+{
+	/* Tile c in the slot of the tile layout that is under the cursor */
+	Monitor *m = c->mon;
+	Client *t;
+	struct wl_list *pos;
+	int n = 1, i = 0, nmaster, mw, y, slot;
+
+	if (m && VISIBLEON(c, m) && m->lt[m->sellt]->arrange == tile && m->w.height > 0) {
+		wl_list_for_each(t, &clients, link)
+			if (t != c && VISIBLEON(t, m) && !t->isfloating && !t->isfullscreen)
+				n++;
+
+		/* This has to match the geometry used in tile() */
+		nmaster = MIN(n, m->nmaster);
+		if (n > m->nmaster)
+			mw = m->nmaster ? (int)roundf(m->w.width * m->mfact) : 0;
+		else
+			mw = m->w.width;
+		y = MIN(MAX((int)cursor->y - m->w.y, 0), m->w.height - 1);
+		if (cursor->x < m->w.x + mw)
+			slot = y * nmaster / m->w.height;
+		else
+			slot = nmaster + y * (n - nmaster) / m->w.height;
+
+		/* Put it before the client that is now in that slot, or last */
+		wl_list_remove(&c->link);
+		pos = clients.prev;
+		wl_list_for_each(t, &clients, link) {
+			if (!VISIBLEON(t, m) || t->isfloating || t->isfullscreen)
+				continue;
+			if (i++ == slot) {
+				pos = t->link.prev;
+				break;
+			}
+		}
+		wl_list_insert(pos, &c->link);
+	}
+	setfloating(c, 0);
+}
+
+void
 focusclient(Client *c, int lift)
 {
 	struct wlr_surface *old = seat->keyboard_state.focused_surface;
@@ -2369,7 +2417,10 @@ moveresize(const Arg *arg)
 	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen)
 		return;
 
-	/* Float the window and tell motionnotify to grab it */
+	/* Float the window and tell motionnotify to grab it.
+	 * If it was tiled, buttonpress() tiles it again when it is dropped */
+	grabtiled = arg->ui == CurMove && !grabc->isfloating
+			&& grabc->mon->lt[grabc->mon->sellt]->arrange;
 	setfloating(grabc, 1);
 	switch (cursor_mode = arg->ui) {
 	case CurMove:
