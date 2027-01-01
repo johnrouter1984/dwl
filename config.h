@@ -244,7 +244,7 @@ static const Key keys[] = {
 	{ MODKEY,                    XKB_KEY_m,           quit,             {0} },
 	{ MODKEY,                    XKB_KEY_e,           spawn,            {.v = filecmd} },
 	{ MODKEY,                    XKB_KEY_v,           togglefloating,   {0} },
-	{ MODKEY,                    XKB_KEY_r,           spawn,            {.v = menucmd} },
+	{ MODKEY,                    XKB_KEY_a,           spawn,            {.v = menucmd} },
 	{ MODKEY,                    XKB_KEY_Left,        focusdir,         {.i = WLR_DIRECTION_LEFT} },
 	{ MODKEY,                    XKB_KEY_Right,       focusdir,         {.i = WLR_DIRECTION_RIGHT} },
 	{ MODKEY,                    XKB_KEY_Up,          focusdir,         {.i = WLR_DIRECTION_UP} },
