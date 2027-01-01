@@ -25,7 +25,16 @@ export monitors="$HOME/.config/dwl/monitors"
 # The bar shows the last line written here. The clock stops when dwl exits.
 status="${XDG_RUNTIME_DIR:-/tmp}/dwl-status"
 [ -p "$status" ] || mkfifo "$status"
-while kill -0 $$ 2>/dev/null && date '+%-I:%M %p'; do
+# It looks like this: Thursday, October 6th - 3:22 PM
+while kill -0 $$ 2>/dev/null && now=$(date '+%-d %A, %B %-d@ - %-I:%M %p'); do
+	case "${now%% *}" in
+	1|21|31) th=st ;;
+	2|22) th=nd ;;
+	3|23) th=rd ;;
+	*) th=th ;;
+	esac
+	now=${now#* }
+	echo "${now%@*}$th${now#*@}" || break
 	sleep 5
 done > "$status" &
 
