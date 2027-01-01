@@ -171,6 +171,9 @@ typedef struct {
 	struct wl_listener configure;
 	struct wl_listener set_geometry;
 	struct wl_listener set_hints;
+	struct wl_listener set_override_redirect;
+	struct wl_listener map_request;
+	int unmanaged; /* override-redirect: menus, tooltips and the like */
 #endif
 	unsigned int bw;
 	uint32_t tags;
@@ -347,6 +350,7 @@ static Monitor *dirtomon(enum wlr_direction dir);
 static void drawbar(Monitor *m);
 static void drawbars(void);
 static void droptile(Client *c);
+static void endgrab(void);
 static void focusclient(Client *c, int lift);
 static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
@@ -535,6 +539,9 @@ static int fillsmonx11(Client *c, int width, int height);
 static void createnotifyx11(struct wl_listener *listener, void *data);
 static void dissociatex11(struct wl_listener *listener, void *data);
 static void setgeometryx11(struct wl_listener *listener, void *data);
+static void setoverrideredirectx11(struct wl_listener *listener, void *data);
+static void maprequestx11(struct wl_listener *listener, void *data);
+static xcb_atom_t getatomx11(xcb_connection_t *xc, const char *name);
 static void sethints(struct wl_listener *listener, void *data);
 static void xwaylandready(struct wl_listener *listener, void *data);
 static struct wl_listener new_xwayland_surface = {.notify = createnotifyx11};
@@ -862,14 +869,15 @@ buttonpress(struct wl_listener *listener, void *data)
 	switch (event->state) {
 	case WL_POINTER_BUTTON_STATE_PRESSED:
 		cursor_mode = CurPressed;
-		if ((m = xytomon(cursor->x, cursor->y)) != selmon) {
+		/* There's no monitor here if it was just unplugged */
+		if ((m = xytomon(cursor->x, cursor->y)) && m != selmon) {
 			selmon = m;
 			drawbars();
 		}
 		if (locked)
 			break;
 
-		if (!c && !exclusive_focus &&
+		if (!c && !exclusive_focus && selmon &&
 			(node = wlr_scene_node_at(&layers[LyrBottom]->node, cursor->x, cursor->y, NULL, NULL)) &&
 			(buffer = wlr_scene_buffer_from_node(node)) && buffer == selmon->scene_buffer) {
 			cx = (cursor->x - selmon->m.x) * selmon->wlr_output->scale;
@@ -913,7 +921,8 @@ buttonpress(struct wl_listener *listener, void *data)
 			/* Update the cursor */
 			wlr_seat_pointer_clear_focus(seat);
 			motionnotify(0, NULL, 0, 0, 0, 0);
-			selmon = xytomon(cursor->x, cursor->y);
+			if ((m = xytomon(cursor->x, cursor->y)))
+				selmon = m;
 			/* Drop the window off on its new monitor, unless it was
 			 * resized in place */
 			if (grabc->isfloating)
@@ -1016,6 +1025,9 @@ cleanupmon(struct wl_listener *listener, void *data)
 	LayerSurface *l, *tmp;
 	size_t i;
 
+	/* First, so that no window is told that it's on this output again */
+	wlr_scene_output_destroy(m->scene_output);
+
 	/* m->layers[i] are intentionally not unlinked */
 	for (i = 0; i < LENGTH(m->layers); i++) {
 		wl_list_for_each_safe(l, tmp, &m->layers[i], link)
@@ -1037,7 +1049,6 @@ cleanupmon(struct wl_listener *listener, void *data)
 		destroylocksurface(&m->destroy_lock_surface, NULL);
 	m->wlr_output->data = NULL;
 	wlr_output_layout_remove(output_layout, m->wlr_output);
-	wlr_scene_output_destroy(m->scene_output);
 
 	closemon(m);
 	wlr_scene_node_destroy(&m->fullscreen_bg->node);
@@ -1089,24 +1100,23 @@ closemon(Monitor *m)
 	/* update selmon if needed and
 	 * move closed monitor's clients to the focused one */
 	Client *c;
-	int i = 0, nmons = wl_list_length(&mons);
-	if (!nmons) {
-		selmon = NULL;
-	} else if (m == selmon) {
-		do /* don't switch to disabled mons */
-			selmon = wl_container_of(mons.next, selmon, link);
-		while (!selmon->wlr_output->enabled && i++ < nmons);
+	Monitor *t;
 
-		if (!selmon->wlr_output->enabled)
-			selmon = NULL;
+	if (m == selmon) {
+		/* don't switch to disabled mons */
+		selmon = NULL;
+		wl_list_for_each(t, &mons, link)
+			if (!selmon && t != m && t->wlr_output->enabled)
+				selmon = t;
 	}
 
+	/* setmon() can reorder the list, so start again after each one */
+again:
 	wl_list_for_each(c, &clients, link) {
-		if (c->isfloating && c->geom.x > m->m.width)
-			resize(c, (struct wlr_box){.x = c->geom.x - m->w.width, .y = c->geom.y,
-					.width = c->geom.width, .height = c->geom.height}, 0);
-		if (c->mon == m)
+		if (c->mon == m) {
 			setmon(c, selmon, c->tags);
+			goto again;
+		}
 	}
 	focusclient(focustop(selmon), 1);
 	drawbars();
@@ -1648,6 +1658,8 @@ destroynotify(struct wl_listener *listener, void *data)
 		wl_list_remove(&c->dissociate.link);
 		wl_list_remove(&c->set_geometry.link);
 		wl_list_remove(&c->set_hints.link);
+		wl_list_remove(&c->set_override_redirect.link);
+		wl_list_remove(&c->map_request.link);
 	} else
 #endif
 	{
@@ -1700,7 +1712,7 @@ Monitor *
 dirtomon(enum wlr_direction dir)
 {
 	struct wlr_output *next;
-	if (!wlr_output_layout_get(output_layout, selmon->wlr_output))
+	if (!selmon || !wlr_output_layout_get(output_layout, selmon->wlr_output))
 		return selmon;
 	if ((next = wlr_output_layout_adjacent_output(output_layout,
 			dir, selmon->wlr_output, selmon->m.x, selmon->m.y)))
@@ -1799,6 +1811,22 @@ droptile(Client *c)
 }
 
 void
+endgrab(void)
+{
+	/* Stop moving or resizing a window before the button is released */
+	Client *c = grabc;
+	int tiled = grabtiled;
+
+	if (cursor_mode != CurMove && cursor_mode != CurResize)
+		return;
+	cursor_mode = CurPressed;
+	grabc = NULL;
+	grabtiled = 0;
+	if (c && tiled)
+		droptile(c);
+}
+
+void
 focusclient(Client *c, int lift)
 {
 	struct wlr_surface *old = seat->keyboard_state.focused_surface;
@@ -1884,7 +1912,7 @@ void
 focusmon(const Arg *arg)
 {
 	int i = 0, nmons = wl_list_length(&mons);
-	if (nmons) {
+	if (nmons && selmon) {
 		do /* don't switch to disabled mons */
 			selmon = dirtomon(arg->i);
 		while (!selmon->wlr_output->enabled && i++ < nmons);
@@ -2205,6 +2233,7 @@ locksession(struct wl_listener *listener, void *data)
 		return;
 	}
 	lock = session_lock->data = ecalloc(1, sizeof(*lock));
+	endgrab();
 	focusclient(NULL, 0);
 
 	lock->scene = wlr_scene_tree_create(layers[LyrBlock]);
@@ -2306,9 +2335,13 @@ mapnotify(struct wl_listener *listener, void *data)
 	drawbars();
 
 	m = c->mon ? c->mon : xytomon(c->geom.x, c->geom.y);
+	/* setfullscreen() can reorder the list, so start again after each one */
+again:
 	wl_list_for_each(w, &clients, link) {
-		if (w != c && w != p && w->isfullscreen && m == w->mon && (w->tags & c->tags))
+		if (w != c && w != p && w->isfullscreen && m == w->mon && (w->tags & c->tags)) {
 			setfullscreen(w, 0);
+			goto again;
+		}
 	}
 }
 
@@ -2432,7 +2465,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
 
 		/* Update selmon (even while dragging a window) */
-		if (sloppyfocus && (m = xytomon(cursor->x, cursor->y)) != selmon) {
+		if (sloppyfocus && (m = xytomon(cursor->x, cursor->y)) && m != selmon) {
 			selmon = m;
 			drawbars();
 		}
@@ -2443,6 +2476,8 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 
 	/* If we are currently grabbing the mouse, handle and return */
 	if (cursor_mode == CurMove) {
+		if (!selmon)
+			return;
 		/* Move the grabbed client to the new position. */
 		nx = (int)round(cursor->x) - grabcx;
 		ny = (int)round(cursor->y) - grabcy;
@@ -2496,13 +2531,17 @@ moveresize(const Arg *arg)
 	if (cursor_mode != CurNormal && cursor_mode != CurPressed)
 		return;
 	xytonode(cursor->x, cursor->y, NULL, &grabc, NULL, NULL, NULL);
-	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen)
+	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen || !grabc->mon) {
+		grabc = NULL;
 		return;
+	}
 
 	/* Tiled windows stay tiled when resized */
 	if (arg->ui == CurResize && !grabc->isfloating
 			&& grabc->mon->lt[grabc->mon->sellt]->arrange) {
 		tileresizestart();
+		if (cursor_mode != CurResize)
+			grabc = NULL;
 		return;
 	}
 
@@ -2857,6 +2896,10 @@ setfloating(Client *c, int floating)
 void
 setfullscreen(Client *c, int fullscreen)
 {
+	int was = c->isfullscreen;
+
+	if (fullscreen && c == grabc)
+		endgrab();
 	c->isfullscreen = fullscreen;
 	if (!c->mon || !client_surface(c)->mapped)
 		return;
@@ -2867,7 +2910,9 @@ setfullscreen(Client *c, int fullscreen)
 			? LyrFS : c->isfloating ? LyrFloat : LyrTile]);
 
 	if (fullscreen) {
-		c->prev = c->geom;
+		/* Keep the size from before if it's fullscreen already */
+		if (!was)
+			c->prev = c->geom;
 		resize(c, c->mon->m, 0);
 	} else {
 		/* restore previous size instead of arrange for floating windows since
@@ -2915,7 +2960,8 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
 	if (oldmon == m)
 		return;
 	c->mon = m;
-	c->prev = c->geom;
+	if (!c->isfullscreen || !oldmon)
+		c->prev = c->geom;
 
 	/* Scene graph sends surface leave/enter events on move and resize */
 	if (oldmon)
@@ -3174,8 +3220,8 @@ setup(void)
 
 	status_event_source = wl_event_loop_add_fd(wl_display_get_event_loop(dpy),
 		STDIN_FILENO, WL_EVENT_READABLE, statusin, NULL);
-	if (!status_event_source)
-		die("failed to register status input fd");
+	if (!status_event_source) /* /dev/null and files can't be watched */
+		fprintf(stderr, "can't read the status from stdin, the bar won't show it\n");
 
 	/* Make sure XWayland clients don't connect to the parent X server,
 	 * e.g when running in the x11 backend or the wayland backend and the
@@ -3572,8 +3618,11 @@ togglefloating(const Arg *arg)
 {
 	Client *sel = focustop(selmon);
 	/* return if fullscreen */
-	if (sel && !sel->isfullscreen)
-		setfloating(sel, !sel->isfloating);
+	if (!sel || sel->isfullscreen)
+		return;
+	if (sel == grabc)
+		endgrab();
+	setfloating(sel, !sel->isfloating);
 }
 
 void
@@ -3642,6 +3691,7 @@ unmapnotify(struct wl_listener *listener, void *data)
 	if (c == grabc) {
 		cursor_mode = CurNormal;
 		grabc = NULL;
+		grabtiled = 0;
 	}
 	if (c == focused_client)
 		focused_client = NULL;
@@ -3668,7 +3718,8 @@ unmapnotify(struct wl_listener *listener, void *data)
 	}
 #endif
 
-	wlr_scene_node_destroy(&c->image_capture_scene->tree.node);
+	if (c->image_capture_scene)
+		wlr_scene_node_destroy(&c->image_capture_scene->tree.node);
 	c->image_capture_scene = NULL;
 	c->image_capture_source = NULL;
 	wlr_scene_node_destroy(&c->scene->node);
@@ -3750,8 +3801,9 @@ updatemons(struct wl_listener *listener, void *data)
 		/* Don't move clients to the left output when plugging monitors */
 		arrange(m);
 		/* make sure fullscreen clients have the right size */
-		if ((c = focustop(m)) && c->isfullscreen)
-			resize(c, m->m, 0);
+		wl_list_for_each(c, &clients, link)
+			if (c->mon == m && c->isfullscreen)
+				resize(c, m->m, 0);
 
 		/* Try to re-set the gamma LUT when updating monitors,
 		 * it's only really needed when enabling a disabled output, but meh. */
@@ -3765,11 +3817,21 @@ updatemons(struct wl_listener *listener, void *data)
 		}
 	}
 
-	if (selmon && selmon->wlr_output->enabled) {
+	/* Windows that were left without a monitor go to one that is on */
+	wl_list_for_each(m, &mons, link) {
+		if (!m->wlr_output->enabled || (m != selmon && selmon && selmon->wlr_output->enabled))
+			continue;
+		/* setmon() can reorder the list, so start again after each one */
+again:
 		wl_list_for_each(c, &clients, link) {
-			if (!c->mon && client_surface(c)->mapped)
-				setmon(c, selmon, c->tags);
+			if (!c->mon && client_surface(c)->mapped) {
+				setmon(c, m, c->tags);
+				goto again;
+			}
 		}
+	}
+
+	if (selmon && selmon->wlr_output->enabled) {
 		focusclient(focustop(selmon), 1);
 		if (selmon->lock_surface) {
 			client_notify_enter(selmon->lock_surface->surface,
@@ -4002,6 +4064,13 @@ configurex11(struct wl_listener *listener, void *data)
 				event->x, event->y, event->width, event->height);
 		return;
 	}
+	if (!c->mon) {
+		/* All monitors are off. It's placed when one is back. */
+		wlr_xwayland_surface_configure(c->surface.xwayland,
+				c->geom.x + c->bw, c->geom.y + c->bw,
+				c->geom.width - 2 * c->bw, c->geom.height - 2 * c->bw);
+		return;
+	}
 	if (!c->isfullscreen && fillsmonx11(c, event->width, event->height)) {
 		setfullscreen(c, 1);
 		return;
@@ -4031,6 +4100,7 @@ createnotifyx11(struct wl_listener *listener, void *data)
 	c = xsurface->data = ecalloc(1, sizeof(*c));
 	c->surface.xwayland = xsurface;
 	c->type = X11;
+	c->unmanaged = xsurface->override_redirect;
 	c->bw = client_is_unmanaged(c) ? 0 : borderpx;
 
 	/* Listen to the various events it can emit */
@@ -4042,6 +4112,9 @@ createnotifyx11(struct wl_listener *listener, void *data)
 	LISTEN(&xsurface->events.request_fullscreen, &c->fullscreen, fullscreennotify);
 	LISTEN(&xsurface->events.set_geometry, &c->set_geometry, setgeometryx11);
 	LISTEN(&xsurface->events.set_hints, &c->set_hints, sethints);
+	LISTEN(&xsurface->events.map_request, &c->map_request, maprequestx11);
+	LISTEN(&xsurface->events.set_override_redirect, &c->set_override_redirect,
+			setoverrideredirectx11);
 	LISTEN(&xsurface->events.set_title, &c->set_title, updatetitle);
 }
 
@@ -4080,6 +4153,67 @@ setgeometryx11(struct wl_listener *listener, void *data)
 
 	client_get_geometry(c, &c->geom);
 	wlr_scene_node_set_position(&c->scene->node, c->geom.x, c->geom.y);
+}
+
+void
+maprequestx11(struct wl_listener *listener, void *data)
+{
+	/* If a game asks to be fullscreen right after creating its window, wlroots
+	 * can miss it, and then clears it when the window is mapped. So look for
+	 * it before that. */
+	Client *c = wl_container_of(listener, c, map_request);
+	xcb_atom_t state, fullscreen;
+	xcb_connection_t *xc = wlr_xwayland_get_xwm_connection(xwayland);
+	xcb_get_property_reply_t *reply;
+	xcb_atom_t *atoms;
+	int i, n;
+
+	if (!xc || c->surface.xwayland->fullscreen)
+		return;
+	state = getatomx11(xc, "_NET_WM_STATE");
+	fullscreen = getatomx11(xc, "_NET_WM_STATE_FULLSCREEN");
+	if (!state || !fullscreen)
+		return;
+	if (!(reply = xcb_get_property_reply(xc, xcb_get_property(xc, 0,
+			c->surface.xwayland->window_id, state, XCB_ATOM_ATOM, 0, 32), NULL)))
+		return;
+	atoms = xcb_get_property_value(reply);
+	n = xcb_get_property_value_length(reply) / (int)sizeof(*atoms);
+	for (i = 0; i < n; i++) {
+		if (atoms[i] == fullscreen) {
+			wlr_xwayland_surface_set_fullscreen(c->surface.xwayland, 1);
+			break;
+		}
+	}
+	free(reply);
+}
+
+xcb_atom_t
+getatomx11(xcb_connection_t *xc, const char *name)
+{
+	xcb_atom_t atom = 0;
+	xcb_intern_atom_reply_t *reply = xcb_intern_atom_reply(xc,
+			xcb_intern_atom(xc, 0, strlen(name), name), NULL);
+	if (reply)
+		atom = reply->atom;
+	free(reply);
+	return atom;
+}
+
+void
+setoverrideredirectx11(struct wl_listener *listener, void *data)
+{
+	/* Some games change this while their window is open. The two kinds of
+	 * window are kept track of differently, so map it again as the other. */
+	Client *c = wl_container_of(listener, c, set_override_redirect);
+	int mapped = client_surface(c) && client_surface(c)->mapped;
+
+	if (mapped)
+		unmapnotify(&c->unmap, NULL);
+	c->unmanaged = c->surface.xwayland->override_redirect;
+	c->bw = c->unmanaged ? 0 : borderpx;
+	if (mapped)
+		mapnotify(&c->map, NULL);
 }
 
 void

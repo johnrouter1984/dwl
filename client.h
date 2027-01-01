@@ -304,7 +304,7 @@ client_is_unmanaged(Client *c)
 {
 #ifdef XWAYLAND
 	if (client_is_x11(c))
-		return c->surface.xwayland->override_redirect;
+		return c->unmanaged;
 #endif
 	return 0;
 }
