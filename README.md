@@ -1,3 +1,5 @@
+vibed fork slop
+
 # Installing dwl on Arch Linux
 
 [dwl](https://codeberg.org/dwl/dwl) 0.9 with Hyprland-style keybindings, a bar with the date and time, a wallpaper
